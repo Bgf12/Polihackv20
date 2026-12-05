@@ -277,6 +277,29 @@ with live room markers. You can:
 * **Placeholder map** reverts that floor to its placeholder plan.
 * **+ Floor**, **Rename floor**, **Delete floor** manage the floors.
 
+## Debug button (blue user button B1)
+
+Open the ST-LINK serial port (`pio device monitor`, 115200 8N1), then:
+
+* **Short press:** ingest debug ON/OFF. While ON, the yellow LED stays lit (it blinks off on each
+  update) and every packet from the ESPs (UDP :5005 and `POST /api/room`) is printed, first raw and
+  then as the gateway decoded it:
+
+  ```
+  [dbg] 51234 ms UDP from 192.168.1.50:4210, 74 bytes: {"v":1,"id":"node-a1b2c3","people_count":4,"ble_count":9,...}
+  [dbg]   parsed id=node-a1b2c3 room_id=10597059 people_count=4 ble_count=9 temp_c=21.40 floor=- hazard=- name=- -> OK
+  [dbg]   room now: "Lab" floor 2 people 4 (camera) hazard NONE
+  [dbg]   => accepted 1 object(s)
+  ```
+
+  Rejected objects show the reason (`missing room_id`, `invalid id`, `malformed JSON` …), and values
+  the gateway ignored because the app set them (floor, name) are marked. Packets longer than
+  `DEBUG_DUMP_MAX_BYTES` (600) are cut in the printout only.
+* **Long press (1.5 s):** prints the whole room table: node id, room, name, floor, people (camera or
+  BLE), temperature, hazard, state, last seen and the sender's IP.
+
+Debug mode is off after every reset.
+
 ## Quick test without ESPs
 
 ```sh

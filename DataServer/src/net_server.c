@@ -52,6 +52,7 @@ static uint32_t      s_dhcp_t0;
 static uint32_t      s_printed_ip;
 static char          s_ip_str[16] = "0.0.0.0";
 static uint32_t      s_ingest_count;
+static bool          s_ingest_debug;
 
 static void update_ip_str(void)
 {
@@ -160,6 +161,31 @@ const char *net_server_ip_str(void)    { return s_ip_str; }
 const char *net_server_addr_mode(void) { return s_addr_mode; }
 bool        net_server_link_up(void)   { return netif_is_link_up(&s_netif); }
 uint32_t    net_server_ingest_count(void) { return s_ingest_count; }
+void        net_server_set_ingest_debug(bool on) { s_ingest_debug = on; }
+bool        net_server_ingest_debug(void) { return s_ingest_debug; }
+
+/* Ingest debug: raw packet as received (control characters shown as '.'). */
+static void debug_packet(const char *via, const ip_addr_t *from, u16_t port, const char *data, size_t len)
+{
+    static char line[DEBUG_DUMP_MAX_BYTES + 1];
+    size_t n = len < DEBUG_DUMP_MAX_BYTES ? len : DEBUG_DUMP_MAX_BYTES;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char ch = (unsigned char)data[i];
+        line[i] = (ch < 0x20u || ch == 0x7Fu) ? '.' : (char)ch;
+    }
+    line[n] = '\0';
+    log_printf("[dbg] %lu ms %s from %s:%u, %u bytes: %s%s\r\n", (unsigned long)HAL_GetTick(), via,
+               ipaddr_ntoa(from), (unsigned)port, (unsigned)len, line, n < len ? " ...(cut)" : "");
+}
+
+static void debug_result(int n, const char *err)
+{
+    if (n > 0) {
+        log_printf("[dbg]   => accepted %d object(s)%s%s\r\n", n, err ? ", last error: " : "", err ? err : "");
+    } else {
+        log_printf("[dbg]   => REJECTED: %s\r\n", err ? err : "invalid");
+    }
+}
 
 /* Gateway identity JSON (used by /api/info and the discovery beacon). */
 static int info_json(char *buf, size_t cap, uint32_t now)
@@ -207,11 +233,17 @@ static void udp_ingest_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p,
     pbuf_free(p);
 
     const char *err = NULL;
+    if (s_ingest_debug) {
+        debug_packet("UDP", addr, port, s_udp_buf, len);
+    }
     int n = room_state_ingest_json(s_udp_buf, len, ip4_addr_get_u32(ip_2_ip4(addr)),
                                    HAL_GetTick(), &err);
+    if (s_ingest_debug) {
+        debug_result(n, err);
+    }
     if (n > 0) {
         s_ingest_count += (uint32_t)n;
-    } else {
+    } else if (!s_ingest_debug) {
         log_printf("[udp] rejected packet from %s:%u: %s\r\n",
                    ipaddr_ntoa(addr), port, err ? err : "?");
     }
@@ -1110,8 +1142,14 @@ static size_t http_handle_one(http_conn_t *c)
                      (n > 0 && (size_t)n < sizeof s_body) ? (size_t)n : 0, is_head);
     } else if (is_post && (strcmp(target, "/api/room") == 0 || strcmp(target, "/api/rooms") == 0)) {
         const char *err = NULL;
+        if (s_ingest_debug) {
+            debug_packet("HTTP POST", &c->pcb->remote_ip, c->pcb->remote_port, body, content_length);
+        }
         int n = room_state_ingest_json(body, content_length,
                                        ip4_addr_get_u32(ip_2_ip4(&c->pcb->remote_ip)), now, &err);
+        if (s_ingest_debug) {
+            debug_result(n, err);
+        }
         if (n > 0) {
             s_ingest_count += (uint32_t)n;
             snprintf(s_body, sizeof s_body, "{\"ok\":true,\"accepted\":%d}", n);

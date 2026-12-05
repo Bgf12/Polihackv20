@@ -161,6 +161,12 @@
 #ifndef DEBUG_UART_BAUD
 #define DEBUG_UART_BAUD           115200u
 #endif
+#ifndef DEBUG_DUMP_MAX_BYTES
+#define DEBUG_DUMP_MAX_BYTES      600u         /* raw packet bytes printed in ingest debug mode */
+#endif
+#ifndef DEBUG_LONG_PRESS_MS
+#define DEBUG_LONG_PRESS_MS       1500u        /* user button held this long -> room table dump */
+#endif
 #ifndef STATUS_PRINT_INTERVAL_MS
 #define STATUS_PRINT_INTERVAL_MS  10000u       /* periodic one-line status on UART */
 #endif

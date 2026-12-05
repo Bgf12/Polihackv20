@@ -15,6 +15,7 @@
 static room_t   s_rooms[ROOM_MAX_ROOMS];
 static uint32_t s_change_counter;
 static uint32_t s_layout_counter;
+static bool     s_debug;
 
 _Static_assert(sizeof(room_layout_rec_t) == 80, "room_layout_rec_t is a flash format");
 _Static_assert(ROOM_NAME_MAX <= 32 && ROOM_NODE_ID_MAX <= 24, "layout record fields too small");
@@ -333,6 +334,40 @@ static void parse_sensors(const char *obj, size_t len, room_update_t *u)
     }
 }
 
+/* "21.40" style without printf %f (newlib float printf would pull in malloc). */
+static void fmt_temp(char *out, size_t cap, float v)
+{
+    int32_t c = (int32_t)(v * 100.0f + (v < 0.0f ? -0.5f : 0.5f));
+    int32_t a = c < 0 ? -c : c;
+    snprintf(out, cap, "%s%ld.%02ld", c < 0 ? "-" : "", (long)(a / 100), (long)(a % 100));
+}
+
+/* Ingest debug: what the gateway understood from one telemetry object, and
+ * what the room looks like afterwards. */
+static void debug_update(const room_update_t *u, const char *err)
+{
+    char t[16] = "-", fl[8] = "-", pc[8] = "-", ble[8] = "-";
+    if (u->has_temp)   fmt_temp(t, sizeof t, u->temp_c);
+    if (u->has_floor)  snprintf(fl, sizeof fl, "%d", u->floor);
+    if (u->has_people) snprintf(pc, sizeof pc, "%u", u->people_count);
+    if (u->has_ble)    snprintf(ble, sizeof ble, "%u", u->ble_count);
+    log_printf("[dbg]   parsed id=%s room_id=%lu people_count=%s ble_count=%s temp_c=%s floor=%s"
+               " hazard=%s name=%s%s%s -> %s\r\n",
+               u->node_id[0] ? u->node_id : "(numeric)", (unsigned long)u->room_id, pc, ble, t, fl,
+               u->has_hazard ? u->hazard : "-", u->has_name ? "\"" : "-",
+               u->has_name ? u->name : "", u->has_name ? "\"" : "",
+               err ? err : "OK");
+    if (err != NULL) return;
+    const room_t *r = find_room(u->room_id);
+    if (r != NULL) {
+        log_printf("[dbg]   room now: \"%s\" floor %d people %u%s hazard %s%s%s\r\n",
+                   r->name, r->floor, r->people_count,
+                   r->people_counted ? " (camera)" : " (BLE)", r->hazard,
+                   (u->has_floor && r->floor != u->floor) ? " [floor from node ignored: set by app]" : "",
+                   (u->has_name && r->name_locked) ? " [name from node ignored: set by app]" : "");
+    }
+}
+
 /* Context for the JSON record callback. */
 typedef struct {
     uint32_t    source_ip;
@@ -418,14 +453,17 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
     if (it.error) {
         ctx->rejected++;
         ctx->err = "malformed object";
+        if (s_debug) log_printf("[dbg]   object REJECTED: malformed object\r\n");
         return true;
     }
     if (!has_id) {
         ctx->rejected++;
         ctx->err = bad_id ? "invalid id" : "missing room_id";
+        if (s_debug) log_printf("[dbg]   object REJECTED: %s\r\n", ctx->err);
         return true;
     }
-    switch (room_state_apply(&u, ctx->source_ip, ctx->now_ms)) {
+    room_upd_result_t res = room_state_apply(&u, ctx->source_ip, ctx->now_ms);
+    switch (res) {
     case ROOM_UPD_OK:
         ctx->accepted++;
         break;
@@ -437,6 +475,9 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
         ctx->rejected++;
         ctx->err = "invalid";
         break;
+    }
+    if (s_debug) {
+        debug_update(&u, res == ROOM_UPD_OK ? NULL : ctx->err);
     }
     return true;
 }
@@ -849,6 +890,34 @@ const char *room_state_building_status(const building_totals_t *t)
 uint32_t room_state_change_counter(void)
 {
     return s_change_counter;
+}
+
+void room_state_set_debug(bool on)
+{
+    s_debug = on;
+}
+
+void room_state_debug_dump(uint32_t now_ms)
+{
+    building_totals_t t;
+    room_state_totals(now_ms, &t);
+    log_printf("[dbg] ===== room table: %lu room(s), %lu people, %s =====\r\n",
+               (unsigned long)t.rooms, (unsigned long)t.total_people, t.status);
+    for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
+        const room_t *r = &s_rooms[i];
+        if (!r->in_use) continue;
+        char tmp[16] = "-";
+        const uint8_t *ip = (const uint8_t *)&r->source_ip; /* network byte order */
+        if (r->has_temp) fmt_temp(tmp, sizeof tmp, r->temp_c);
+        log_printf("[dbg] %-12s room %-9lu \"%s\" fl %d people %u%s temp %s hazard %s %s"
+                   " seen %lu ms ago from %u.%u.%u.%u, %lu updates%s\r\n",
+                   r->node_id[0] ? r->node_id : "(numeric)", (unsigned long)r->room_id, r->name,
+                   r->floor, r->people_count, r->people_counted ? "(cam)" : "(ble)", tmp, r->hazard,
+                   hazard_active(r) ? "BLOCKED" : (compute_stale(r, now_ms) ? "STALE" : "SAFE"),
+                   (unsigned long)age_ms(r, now_ms), ip[0], ip[1], ip[2], ip[3],
+                   (unsigned long)r->update_count, r->reported ? "" : " (never reported)");
+    }
+    log_printf("[dbg] ===== end of room table =====\r\n");
 }
 
 const room_t *room_state_get_table(size_t *count)

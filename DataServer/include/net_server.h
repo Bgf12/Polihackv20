@@ -47,6 +47,10 @@ const char *net_server_addr_mode(void);   /* "none" | "dhcp" | "static" | "stati
 bool        net_server_link_up(void);
 uint32_t    net_server_ingest_count(void);/* total accepted room updates */
 
+/** Ingest debug mode (user button): print every received ESP packet. */
+void        net_server_set_ingest_debug(bool on);
+bool        net_server_ingest_debug(void);
+
 #ifdef __cplusplus
 }
 #endif

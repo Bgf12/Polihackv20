@@ -10,7 +10,9 @@
 #include <stdarg.h>
 #include <stdio.h>
 
-#define LOG_RING_SIZE 4096u /* power of two */
+#ifndef LOG_RING_SIZE
+#define LOG_RING_SIZE 16384u /* power of two; room for debug-button packet dumps */
+#endif
 
 static UART_HandleTypeDef s_uart;
 static char              s_ring[LOG_RING_SIZE];

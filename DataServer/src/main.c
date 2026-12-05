@@ -16,7 +16,14 @@
  *
  * LEDs: LD1 green  = heartbeat (fast blink: no IP yet, slow blink: online)
  *       LD2 yellow = flashes on every accepted room update
+ *                    (debug mode: ON, blinks OFF on every update)
  *       LD3 red    = ON while any room reports a hazard
+ *
+ * User button B1 (blue) = debug button:
+ *       short press = ingest debug ON/OFF: every packet received from the ESPs
+ *                     (UDP :5005 and POST /api/room) is printed on the debug
+ *                     UART, raw and as decoded, with the resulting room state
+ *       long press  = (>= DEBUG_LONG_PRESS_MS) print the whole room table
  */
 #include "stm32h7xx_hal.h"
 
@@ -38,12 +45,18 @@
 #define LED_RED_PORT    GPIOB
 #define LED_RED_PIN     GPIO_PIN_14
 
+/* NUCLEO-H753ZI user button B1: PC13, active high (external pull-down) */
+#define BTN_PORT        GPIOC
+#define BTN_PIN         GPIO_PIN_13
+#define BTN_DEBOUNCE_MS 30u
+
 /* Linker symbols for the ETH DMA region (see linker script). */
 extern uint8_t __eth_desc_start[], __eth_buf_end[];
 
 static void mpu_config(void);
 static void system_clock_config(void);
 static void leds_init(void);
+static void button_poll(uint32_t now);
 static void error_handler(const char *what);
 
 /* ------------------------------------------------------------------------- */
@@ -93,6 +106,7 @@ int main(void)
         net_server_poll(now);   /* ETH RX/TX, LwIP timers, HTTP, UDP, SSE */
         persist_poll(now);      /* background flash save of map + layout */
         debug_log_poll();       /* drain UART ring without blocking */
+        button_poll(now);       /* user button = debug button */
 
         if (now - last_room_tick >= 250u) {
             last_room_tick = now;
@@ -106,13 +120,15 @@ int main(void)
             HAL_GPIO_TogglePin(LED_GREEN_PORT, LED_GREEN_PIN);
         }
         uint32_t ing = net_server_ingest_count();
+        /* normal: flash ON per update; debug mode: steady ON, flash OFF per update */
+        bool dbg = net_server_ingest_debug();
         if (ing != last_ingest) {
             last_ingest = ing;
-            HAL_GPIO_WritePin(LED_YELLOW_PORT, LED_YELLOW_PIN, GPIO_PIN_SET);
-            yellow_off_at = now + 30u;
+            HAL_GPIO_WritePin(LED_YELLOW_PORT, LED_YELLOW_PIN, dbg ? GPIO_PIN_RESET : GPIO_PIN_SET);
+            yellow_off_at = now + (dbg ? 80u : 30u);
         }
         if ((int32_t)(now - yellow_off_at) >= 0) {
-            HAL_GPIO_WritePin(LED_YELLOW_PORT, LED_YELLOW_PIN, GPIO_PIN_RESET);
+            HAL_GPIO_WritePin(LED_YELLOW_PORT, LED_YELLOW_PIN, dbg ? GPIO_PIN_SET : GPIO_PIN_RESET);
         }
 
         /* --- Alarm LED (100 ms) + periodic status line -------------------- */
@@ -247,6 +263,51 @@ static void leds_init(void)
     HAL_GPIO_Init(GPIOB, &g);
     g.Pin = LED_YELLOW_PIN;
     HAL_GPIO_Init(GPIOE, &g);
+}
+
+/* Debounced user button: short press toggles ingest debug, long press
+ * (fires while still held) dumps the room table. */
+static void button_poll(uint32_t now)
+{
+    static bool     init, stable, raw_last, long_done;
+    static uint32_t raw_since, pressed_at;
+
+    if (!init) {
+        GPIO_InitTypeDef g = {0};
+        __HAL_RCC_GPIOC_CLK_ENABLE();
+        g.Pin  = BTN_PIN;
+        g.Mode = GPIO_MODE_INPUT;
+        g.Pull = GPIO_NOPULL;            /* resistor on the board pulls it down */
+        HAL_GPIO_Init(BTN_PORT, &g);
+        init = true;
+        raw_last = stable = HAL_GPIO_ReadPin(BTN_PORT, BTN_PIN) == GPIO_PIN_SET;
+        long_done = stable;              /* held at boot: ignore until released */
+        raw_since = now;
+        return;
+    }
+    bool raw = HAL_GPIO_ReadPin(BTN_PORT, BTN_PIN) == GPIO_PIN_SET;
+    if (raw != raw_last) {
+        raw_last  = raw;
+        raw_since = now;
+    }
+    if (raw != stable && now - raw_since >= BTN_DEBOUNCE_MS) {
+        stable = raw;
+        if (stable) {                    /* pressed */
+            pressed_at = now;
+            long_done  = false;
+        } else if (!long_done) {         /* released after a short press */
+            bool on = !net_server_ingest_debug();
+            net_server_set_ingest_debug(on);
+            room_state_set_debug(on);
+            HAL_GPIO_WritePin(LED_YELLOW_PORT, LED_YELLOW_PIN, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+            log_printf("\r\n[dbg] ===== ingest debug %s (user button; long press = room table) =====\r\n",
+                       on ? "ON: printing every ESP packet" : "OFF");
+        }
+    }
+    if (stable && !long_done && now - pressed_at >= DEBUG_LONG_PRESS_MS) {
+        long_done = true;
+        room_state_debug_dump(now);
+    }
 }
 
 static void error_handler(const char *what)

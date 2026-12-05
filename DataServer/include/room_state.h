@@ -250,6 +250,12 @@ int room_state_floors_json(char *buf, size_t cap, uint32_t now_ms);
 /** One floor summary object. @return length, or -1 (unknown floor / too small). */
 int room_state_floor_json(int floor, char *buf, size_t cap, uint32_t now_ms);
 
+/** Ingest debug mode (user button): log every decoded telemetry object. */
+void room_state_set_debug(bool on);
+
+/** Print the whole room table to the debug UART. */
+void room_state_debug_dump(uint32_t now_ms);
+
 /** Read-only access for debug printing. */
 const room_t *room_state_get_table(size_t *count);
 
