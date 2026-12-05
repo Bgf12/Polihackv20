@@ -1199,7 +1199,26 @@ int room_state_room_detail_json(uint32_t room_id, char *buf, size_t cap, uint32_
         }
         jw_printf(&w, ",\"capture_url\":");
         if (cip != NULL) {
-            jw_printf(&w, "\"http://%u.%u.%u.%u/capture\"", cip[0], cip[1], cip[2], cip[3]);
+            /* ?id= tells the receiving ESP (e.g. the mesh root) which node's
+             * camera to answer with. Node ids are printable ASCII; anything
+             * outside [A-Za-z0-9-._~] is percent-encoded. */
+            char q[3 * ROOM_NODE_ID_MAX + 1];
+            if (r->node_id[0] != '\0') {
+                size_t k = 0;
+                for (const char *s = r->node_id; *s != '\0' && k + 3 < sizeof q; s++) {
+                    unsigned char ch = (unsigned char)*s;
+                    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
+                        ch == '-' || ch == '.' || ch == '_' || ch == '~') {
+                        q[k++] = (char)ch;
+                    } else {
+                        k += (size_t)snprintf(q + k, sizeof q - k, "%%%02X", ch);
+                    }
+                }
+                q[k] = '\0';
+            } else {
+                snprintf(q, sizeof q, "%lu", (unsigned long)r->room_id); /* legacy numeric node */
+            }
+            jw_printf(&w, "\"http://%u.%u.%u.%u/capture?id=%s\"", cip[0], cip[1], cip[2], cip[3], q);
         } else {
             jw_printf(&w, "null");
         }

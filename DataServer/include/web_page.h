@@ -265,7 +265,7 @@ static const char WEB_INDEX_HTML[] =
 "const un=d.rooms.filter(r=>r.floor==f.floor&&!r.has_coords).length;"
 "c.sub.textContent=f.floor_status+(f.max_temp_c!=null?' · max '+f.max_temp_c+' °C':'')+' · '+f.node_count+' node(s)'+(un?' ('+un+' not on map)':'');"
 "miniDraw(c,f.floor)}}"
-/* ---- Camera snapshot: GET http://<node>/capture, loaded straight from the node ---- */
+/* ---- Camera snapshot: GET http://<node>/capture?id=<node_id>, loaded straight from the node ---- */
 "let camU=null,camT=null,camBusy=false;"
 "function camOpen(r){const id=r.node_id||String(r.room_id);$('cmt').textContent='Camera – '+r.room_name;$('cmm').textContent='looking up the node address…';"
 "$('cmi').removeAttribute('src');if(!$('cm').open)$('cm').showModal();"

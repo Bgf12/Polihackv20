@@ -77,7 +77,7 @@ counts as `online:true`.
 | `sensors.temp_c` | stored as `temp_c` (−100 to 200 °C; out-of-range values are ignored) |
 | `sensors.hum_pct` | stored as `hum_pct`, relative humidity 0–100 % (out-of-range values are ignored); other sensors are ignored |
 | `floor` (optional) | initial floor number; used only until the app assigns the node a floor |
-| `ip` (optional) | the node's own IPv4 address, used for the camera snapshot (`http://<ip>/capture`); needed when a mesh root forwards the packet |
+| `ip` (optional) | the node's own IPv4 address: the camera snapshot `http://<ip>/capture?id=<node_id>` then goes straight to the node instead of to the mesh root |
 
 How `id` becomes `room_id`. The numeric `room_id` is what the map, the API and
 flash persistence key on, and it is stable across reboots:
@@ -279,12 +279,14 @@ with live room markers. You can:
   place it. This also moves the room to the floor being shown.
 * **✎** on a room card renames the room (`POST /api/room/location` with `room_name`). The new name is saved to flash and later names in ESP telemetry are ignored.
 * **📷** on a room card (or **Camera** in Properties) shows a snapshot from the node's camera.
-  The browser loads `http://<node-ip>/capture` directly from the node, so the device viewing the
+  The browser loads `http://<node-ip>/capture?id=<node_id>` (e.g. `/capture?id=node-11EA54`)
+  directly from the node, so the device viewing the
   dashboard must be able to reach the nodes on the LAN. **Capture** takes a new picture,
   **auto 2 s** refreshes it continuously, and **open** shows the full image in a new tab.
-  The node's address is its own `"ip"` from telemetry if it sends one, otherwise the IP its
-  packets come from. With ESP-WIFI-MESH, packets come from the mesh root, so mesh nodes must send
-  `"ip":"192.168.1.57"` for the camera to work. `GET /api/rooms/{id}` shows the address used
+  The `id` tells the ESP that receives the request which node's camera to answer with. With
+  ESP-WIFI-MESH the request goes to the mesh root (the IP the packets come from), which must
+  answer for or forward to that node. A node that sends its own `"ip"` in telemetry is asked
+  directly. Legacy numeric nodes get `id=<room_id>`. `GET /api/rooms/{id}` shows the address used
   (`internal.capture_url`).
 * **ⓘ** on a room card opens **Properties**: everything the gateway knows about that node as JSON (`GET /api/rooms/{id}`), including the last packet exactly as the node sent it (up to `ROOM_RAW_MAX` = 320 bytes). It refreshes every 2 s while open; **Copy** puts the JSON on the clipboard. **Delete node** removes the room (a node that is still sending comes back as a new room).
 * **Save layout** sends all your moves in one `POST /api/rooms/locations`.
