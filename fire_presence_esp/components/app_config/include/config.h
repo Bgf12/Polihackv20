@@ -68,7 +68,7 @@
 #define VISION_WARMUP_FRAMES      30      /* then lock AEC / AWB / AGC */
 #define VISION_TARGET_FPS         8
 #define VISION_MIN_YIELD_MS       5       /* yield every frame even if behind */
-#define VISION_MIN_CONFIDENCE     0.25f   /* also set as ESP-DL score threshold */
+#define VISION_MIN_CONFIDENCE     0.5f   /* also set as ESP-DL score threshold */
 #define VISION_FRAME_TIMEOUT_MS   5000    /* no frame for this long -> unhealthy */
 #define VISION_MAX_DETECTIONS     16
 #define VISION_LOG_MS             1000    /* periodic vision log / centroid log rate */
@@ -129,10 +129,17 @@
 #define SENSOR_FAILS_UNHEALTHY    3      /* consecutive failures -> unhealthy */
 
 /* Fake sensor (Stage 3b test only; set to 0 for production) */
-#define SENSOR_FAKE_ENABLED       1
+#define SENSOR_FAKE_ENABLED       0      /* off: the DHT11 provides temp_c */
 #define SENSOR_FAKE_VALUE         21.4f  /* reported as temp_c */
 #define SENSOR_FAKE_INTERVAL_MS   2000
 #define SENSOR_FAKE_FAIL_EVERY    0      /* >0: every Nth read fails (tests omission) */
+
+/* DHT11: temp_c + hum_pct. Data pin on XIAO D10 = GPIO9 (not a camera pin).
+ * A 4.7-10 k pull-up to 3V3 on the data line is recommended (the internal
+ * pull-up is enabled but weak). DHT11 needs >= 1 s between reads. */
+#define SENSOR_DHT11_ENABLED      1
+#define SENSOR_DHT11_GPIO         9
+#define SENSOR_DHT11_INTERVAL_MS  2000
 
 /* ===== Serial JSON telemetry + diagnostics =========================== */
 #define SERIAL_JSON_PERIOD_MS     1000
