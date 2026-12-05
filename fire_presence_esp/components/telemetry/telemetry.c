@@ -4,6 +4,7 @@
 #include "ble_scanner.h"
 #include "sensor_registry.h"
 #include "camera_vision.h"
+#include "hazard.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -12,6 +13,7 @@
 
 static const char *TAG = "telemetry";
 static uint32_t s_dropped_total;
+static const char *s_last_hazard;   /* for logging changes only */
 
 static unsigned clamp_count(unsigned long v) { return v > REPORT_COUNT_MAX ? REPORT_COUNT_MAX : (unsigned)v; }
 
@@ -44,15 +46,27 @@ size_t telemetry_build_report(char *buf, size_t len)
     if (w < 0 || (size_t)(n + w) >= cap) return 0;
     n += w;
 
-    /* everything after the sensors, built first so its room is reserved */
-    char floor[16] = "";
-    if (REPORT_FLOOR_ENABLED) snprintf(floor, sizeof(floor), ",\"floor\":%d", REPORT_FLOOR);
-    char tail[96];
-    int tl = snprintf(tail, sizeof(tail), "}%s,\"room_name\":\"%s\",\"online\":true}", floor, id);
-    if (tl < 0 || (size_t)tl >= sizeof(tail) || (size_t)(n + tl) >= cap) return 0;
-
     sensor_value_t v[TELEMETRY_MAX_VALUES];
     size_t count = sensor_registry_get_latest(v, TELEMETRY_MAX_VALUES);
+
+    /* hazard (R18) from the same values the report carries; NULL = omit,
+     * so the gateway keeps its last hazard */
+    const char *hz = hazard_evaluate(v, count);
+    if (hz != s_last_hazard) {
+        if (hz) ESP_LOGW(TAG, "hazard -> %s", hz);
+        else    ESP_LOGW(TAG, "hazard omitted (a hazard sensor has no fresh reading)");
+        s_last_hazard = hz;
+    }
+
+    /* everything after the sensors, built first so its room is reserved:
+     * sensor values are dropped for size, the hazard never is */
+    char floor[16] = "";
+    if (REPORT_FLOOR_ENABLED) snprintf(floor, sizeof(floor), ",\"floor\":%d", REPORT_FLOOR);
+    char hazard[32] = "";
+    if (hz) snprintf(hazard, sizeof(hazard), ",\"hazard\":\"%s\"", hz);
+    char tail[128];
+    int tl = snprintf(tail, sizeof(tail), "}%s%s,\"room_name\":\"%s\",\"online\":true}", floor, hazard, id);
+    if (tl < 0 || (size_t)tl >= sizeof(tail) || (size_t)(n + tl) >= cap) return 0;
     size_t dropped = 0;
     bool first = true;
     for (size_t i = 0; i < count; i++) {

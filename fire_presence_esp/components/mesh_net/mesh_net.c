@@ -2,6 +2,7 @@
 #include "config.h"
 
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
 #include "esp_log.h"
 #include "esp_wifi.h"
@@ -132,8 +133,10 @@ static void mesh_rx_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
-        if (s_is_root && s_cb.on_root_rx) {
-            s_cb.on_root_rx(from.addr, data.data, data.size);
+        if (s_is_root) {
+            if (s_cb.on_root_rx) s_cb.on_root_rx(from.addr, data.data, data.size);
+        } else if (s_cb.on_node_rx) {
+            s_cb.on_node_rx(from.addr, data.data, data.size);
         }
     }
 }
@@ -220,6 +223,46 @@ esp_err_t mesh_net_send_to_root(const uint8_t *data, size_t len)
     }
     s_send_ok++;
     return ESP_OK;
+}
+
+esp_err_t mesh_net_send_to_node(const uint8_t mac[6], const uint8_t *data, size_t len)
+{
+    if (!s_is_root) return ESP_ERR_INVALID_STATE;
+    if (len > MESH_RX_BUF_SIZE) return ESP_ERR_INVALID_SIZE;
+    mesh_addr_t to;
+    memcpy(to.addr, mac, 6);
+    mesh_data_t md = {
+        .data  = (uint8_t *)data,
+        .size  = len,
+        .proto = MESH_PROTO_BIN,
+        .tos   = MESH_TOS_P2P,
+    };
+    esp_err_t err = esp_mesh_send(&to, &md, MESH_DATA_P2P, NULL, 0);
+    if (err != ESP_OK) {
+        s_send_fail++;
+        ESP_LOGD(TAG, "send to " MACSTR " failed: %s", MAC2STR(mac), esp_err_to_name(err));
+        return err;
+    }
+    s_send_ok++;
+    return ESP_OK;
+}
+
+bool mesh_net_find_node(const char *node_id, uint8_t mac[6])
+{
+    if (!s_is_root || !node_id) return false;
+    mesh_addr_t table[MESH_FIND_MAX_NODES];
+    int n = 0;
+    if (esp_mesh_get_routing_table(table, sizeof(table), &n) != ESP_OK) return false;
+    char id[NODE_ID_LEN];
+    for (int i = 0; i < n; i++) {
+        snprintf(id, sizeof(id), NODE_ID_PREFIX "%02X%02X%02X",
+                 table[i].addr[3], table[i].addr[4], table[i].addr[5]);
+        if (strcasecmp(id, node_id) == 0) {
+            memcpy(mac, table[i].addr, 6);
+            return true;
+        }
+    }
+    return false;
 }
 
 bool mesh_net_is_root(void) { return s_is_root; }
