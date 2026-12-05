@@ -74,6 +74,10 @@ typedef struct {
     char     node_id[ROOM_NODE_ID_MAX + 1]; /* "" for legacy numeric nodes */
     float    temp_c;                      /* sensors.temp_c */
     bool     has_temp;
+    float    hum_pct;                     /* sensors.hum_pct, relative humidity % */
+    bool     has_hum;
+    uint16_t ble_devices;                 /* raw ble_count as sent by the node */
+    bool     has_ble;
     /* --- floor --- */
     int8_t   floor;                       /* floor number, default 0 */
     bool     floor_locked;                /* floor set by the app */
@@ -132,7 +136,8 @@ typedef struct {
 typedef struct {
     uint32_t room_id;
     char     node_id[ROOM_NODE_ID_MAX + 1]; /* "" if the node sent a numeric id */
-    bool     has_name, has_people, has_ble, has_hazard, has_online, has_temp, has_floor;
+    bool     has_name, has_people, has_ble, has_hazard, has_online, has_temp, has_hum, has_floor;
+    float    hum_pct;
     int8_t   floor;                       /* optional initial floor from the node */
     char     name[ROOM_NAME_MAX + 1];
     uint16_t people_count;                /* people_count / people (camera count) */

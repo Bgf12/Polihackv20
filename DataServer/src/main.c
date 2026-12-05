@@ -12,7 +12,10 @@
  *   3. Debug UART (ST-LINK VCP, 115200 8N1), LEDs
  *   4. Room table, floor-plan store, restore map/layout from flash,
  *      LwIP + Ethernet + services
- *   5. Super-loop: everything is polled, nothing blocks.
+ *   5. Super-loop: everything is polled, nothing blocks. At the end of each
+ *      pass the core enters Sleep (__WFI) until the next interrupt: SysTick
+ *      (1 ms) or a received Ethernet frame. Core Sleep only (SLEEPDEEP=0):
+ *      clocks, ETH DMA, RMII and UART keep running; no clock is changed.
  *
  * LEDs: LD1 green  = heartbeat (fast blink: no IP yet, slow blink: online)
  *       LD2 yellow = flashes on every accepted room update
@@ -29,6 +32,7 @@
 
 #include "app_config.h"
 #include "debug_log.h"
+#include "ethernetif.h"
 #include "map_store.h"
 #include "net_server.h"
 #include "persist.h"
@@ -97,6 +101,10 @@ int main(void)
     persist_init(HAL_GetTick());   /* restore saved floor plan + room placements */
     net_server_init();
 
+    /* Low power: __WFI() must give core Sleep, never Stop/DeepSleep (which
+     * would stop the bus clocks, ETH DMA and RMII). */
+    CLEAR_BIT(SCB->SCR, SCB_SCR_SLEEPDEEP_Msk | SCB_SCR_SLEEPONEXIT_Msk);
+
     uint32_t last_room_tick = 0, last_led = 0, last_status = 0, last_alarm = 0, yellow_off_at = 0;
     uint32_t last_ingest = 0;
 
@@ -150,6 +158,21 @@ int main(void)
                        (unsigned long)t.total_people, (unsigned long)t.active_alerts,
                        (unsigned long)t.stale_rooms, room_state_building_status(&t));
         }
+
+        /* --- Idle: core Sleep until the next interrupt --------------------
+         * Everything above has run. Interrupts are masked (PRIMASK) while
+         * checking for pending frames, so an ETH IRQ arriving between the
+         * check and __WFI() cannot be lost: a pending IRQ still wakes WFI,
+         * and its handler runs right after __enable_irq(). Worst-case added
+         * latency for anything else is one SysTick (1 ms); the 16-byte UART
+         * TX FIFO (~1.4 ms at 115200) is refilled before it runs dry. */
+        __disable_irq();
+        if (!ethernetif_rx_event()) {
+            __DSB();
+            __ISB();
+            __WFI();
+        }
+        __enable_irq();
     }
 }
 

@@ -72,7 +72,8 @@ counts as `online:true`.
 | `id` | node id string, kept as `node_id` and mapped to a numeric `room_id` (below) |
 | `people_count` | people counted by the node's camera: **the reference for `people_count` in the API** |
 | `ble_count` | BLE devices seen; used as `people_count` only for nodes that have never sent `people_count` (no camera). Once a node has sent `people_count`, its `ble_count` no longer changes the count |
-| `sensors.temp_c` | stored as `temp_c` (−100 to 200 °C; out-of-range values are ignored); other sensors are ignored |
+| `sensors.temp_c` | stored as `temp_c` (−100 to 200 °C; out-of-range values are ignored) |
+| `sensors.hum_pct` | stored as `hum_pct`, relative humidity 0–100 % (out-of-range values are ignored); other sensors are ignored |
 | `floor` (optional) | initial floor number; used only until the app assigns the node a floor |
 
 How `id` becomes `room_id`. The numeric `room_id` is what the map, the API and
@@ -222,7 +223,9 @@ How placement interacts with the rest of the room table:
 Every room also carries `id` (the node's string id, or the `room_id` as a string
 for legacy nodes), `node_id` (string, `null` for legacy numeric nodes),
 `ble_count` (same value as `people_count`), `temp_c` (number, `null` until a node
-reports a temperature) and `has_temp`. Rooms are sorted by floor, then `room_id`.
+reports a temperature), `has_temp`, `hum_pct` (relative humidity in %, `null` until
+reported), `has_hum`, and `ble_devices` (the raw `ble_count` the node last sent,
+`null` if it never sent one; unlike `ble_count`, it is not replaced by the camera count). Rooms are sorted by floor, then `room_id`.
 
 The placement routes accept the node's string id too, for example
 `{"id":"node-a1b2c3","x":245.5,"y":380.0}`.
@@ -344,6 +347,23 @@ RX is zero-copy: DMA buffers are wrapped in `pbuf_custom`. TX copies each frame
 into a non-cacheable buffer. This keeps the LwIP heap cacheable, and the DMA
 never reads from flash or DTCM. Linker `ASSERT`s fail the build if the buffers
 outgrow the MPU regions.
+
+## Idle sleep (low power)
+
+At the end of every main-loop pass the Cortex-M7 enters **core Sleep** with
+`__DSB(); __ISB(); __WFI();`. `SLEEPDEEP` is cleared at boot, so this is never
+Stop mode. Clocks, the PLL, Ethernet DMA, RMII and the UART all keep running,
+and no clock setting is changed.
+
+* **Wake sources:** SysTick (every 1 ms, which also drives LwIP timers and
+  every polled task) and the Ethernet RX interrupt.
+* **The Ethernet RX interrupt only wakes the core.** Frames are still read in
+  the main loop, so a request is handled as soon as it arrives.
+* **No missed wake-ups:** the check for unread frames and `__WFI()` run with
+  interrupts masked, so a frame that arrives in between still wakes the core.
+* **Longest added delay:** 1 ms, for polled work such as flash saves and UART
+  output. The 16-byte UART FIFO lasts about 1.4 ms at 115200 baud, so it is
+  refilled in time.
 
 ## LEDs
 

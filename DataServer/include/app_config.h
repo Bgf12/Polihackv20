@@ -93,7 +93,7 @@
 #define HTTP_RX_BUF_SIZE          6144         /* max request (headers + body); /api/map streams past this */
 #endif
 #ifndef HTTP_TX_BUF_SIZE
-#define HTTP_TX_BUF_SIZE          18432        /* max buffered response (full /api/status); map + page are streamed */
+#define HTTP_TX_BUF_SIZE          19456        /* max buffered response (full /api/status); map + page are streamed */
 #endif
 #ifndef HTTP_IDLE_TIMEOUT_MS
 #define HTTP_IDLE_TIMEOUT_MS      15000u       /* close idle keep-alive connections */

@@ -1,7 +1,8 @@
 /**
  * @file    stm32h7xx_it.c
- * @brief   Cortex-M7 exception handlers. Only SysTick is used (HAL time base);
- *          Ethernet and UART are polled from the main loop.
+ * @brief   Cortex-M7 exception handlers. SysTick is the HAL time base.
+ *          Ethernet and UART are polled from the main loop; the ETH IRQ
+ *          (ETH_IRQHandler in ethernetif.c) only wakes the core from __WFI().
  */
 #include "stm32h7xx_hal.h"
 #include "debug_log.h"

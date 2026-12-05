@@ -71,6 +71,9 @@ static ETH_TxPacketConfigTypeDef s_tx_config;
 static lan8742_Object_t      s_phy;
 static ethernetif_stats_t    s_stats;
 static uint32_t              s_last_phy_poll;
+/* Set by the ETH IRQ when a frame arrives, cleared when the RX ring is
+ * drained: the main loop must not sleep while it is set. */
+static volatile bool         s_rx_event;
 
 /* ------------------------------------------------------------------------- */
 /* RX buffer pool                                                            */
@@ -258,6 +261,36 @@ static void low_level_init(struct netif *netif)
         log_printf("[eth] LAN8742 PHY found at address %lu\r\n", (unsigned long)s_phy.DevAddr);
     }
     s_last_phy_poll = HAL_GetTick() - PHY_POLL_INTERVAL_MS; /* poll immediately */
+
+    /* ETH IRQ, used ONLY to wake the core from __WFI() when a frame arrives;
+     * frames are still read by ethernetif_input_poll() in the main loop. */
+    HAL_NVIC_SetPriority(ETH_IRQn, 6, 0);
+    HAL_NVIC_EnableIRQ(ETH_IRQn);
+}
+
+/* Start MAC/DMA with "interrupt on completion" set in the RX descriptors
+ * (RxDescList.ItMode) and only the RX + normal-summary interrupts enabled.
+ * HAL_ETH_Start_IT is not used: it would also enable TX/error interrupts and
+ * hand frame handling to IRQ callbacks. */
+static void eth_start(void)
+{
+    heth.RxDescList.ItMode = 1U;
+    HAL_ETH_Start(&heth);
+    __HAL_ETH_DMA_ENABLE_IT(&heth, ETH_DMACIER_NIE | ETH_DMACIER_RIE);
+    s_rx_event = true; /* look at the ring at least once */
+}
+
+/* Wake-up only: acknowledge the RX interrupt and flag that there is work. */
+void ETH_IRQHandler(void)
+{
+    uint32_t sr = ETH->DMACSR;
+    ETH->DMACSR = sr & (ETH_DMACSR_RI | ETH_DMACSR_NIS); /* write 1 to clear */
+    s_rx_event  = true;
+}
+
+bool ethernetif_rx_event(void)
+{
+    return s_rx_event;
 }
 
 static err_t low_level_output(struct netif *netif, struct pbuf *p)
@@ -308,12 +341,19 @@ void ethernetif_input_poll(struct netif *netif)
     struct pbuf *p = NULL;
 
     if (heth.gState != HAL_ETH_STATE_STARTED) {
+        s_rx_event = false;
         return;
     }
+    /* Clear BEFORE reading: a frame that lands after this sets it again
+     * (from the IRQ), so the main loop will not sleep on it. */
+    s_rx_event = false;
     /* Bounded loop: never starve the rest of the main loop under a flood. */
     for (int n = 0; n < 16; n++) {
         if (HAL_ETH_ReadData(&heth, (void **)&p) != HAL_OK || p == NULL) {
             break;
+        }
+        if (n == 15) {
+            s_rx_event = true; /* budget used up: frames may remain, don't sleep */
         }
         s_stats.rx_frames++;
         if (netif->input(p, netif) != ERR_OK) {
@@ -357,7 +397,7 @@ void ethernetif_link_poll(struct netif *netif, uint32_t now_ms)
         mac.DuplexMode = duplex;
         mac.Speed      = speed;
         HAL_ETH_SetMACConfig(&heth, &mac);
-        HAL_ETH_Start(&heth);
+        eth_start();
 
         log_printf("[eth] link UP (%s)\r\n", desc);
         netif_set_up(netif);

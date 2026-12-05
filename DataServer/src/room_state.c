@@ -189,6 +189,14 @@ room_upd_result_t room_state_apply(const room_update_t *u, uint32_t source_ip, u
         map_store_floor_ensure(u->floor, NULL) >= 0) {
         r->floor = u->floor;
     }
+    if (u->has_ble) {
+        r->ble_devices = u->ble_count;
+        r->has_ble     = true;
+    }
+    if (u->has_hum) {
+        r->hum_pct = u->hum_pct;
+        r->has_hum = true;
+    }
     if (u->has_temp) {
         r->temp_c   = u->temp_c;
         r->has_temp = true;
@@ -319,7 +327,15 @@ static void set_temp(const jm_value_t *v, room_update_t *u)
     }
 }
 
-/* "sensors":{"temp_c":21.4,...}: unknown sensors are ignored. */
+static void set_hum(const jm_value_t *v, room_update_t *u)
+{
+    if (v->type == JM_NUMBER && v->numf >= 0.0 && v->numf <= 100.0) {
+        u->hum_pct = (float)v->numf;
+        u->has_hum = true;
+    }
+}
+
+/* "sensors":{"temp_c":21.4,"hum_pct":33,...}: unknown sensors are ignored. */
 static void parse_sensors(const char *obj, size_t len, room_update_t *u)
 {
     jm_iter_t  it;
@@ -330,6 +346,8 @@ static void parse_sensors(const char *obj, size_t len, room_update_t *u)
     while (jm_obj_next(&it, key, sizeof key, &v, sval, sizeof sval)) {
         if (strcmp(key, "temp_c") == 0) {
             set_temp(&v, u);
+        } else if (strcmp(key, "hum_pct") == 0) {
+            set_hum(&v, u);
         }
     }
 }
@@ -346,14 +364,15 @@ static void fmt_temp(char *out, size_t cap, float v)
  * what the room looks like afterwards. */
 static void debug_update(const room_update_t *u, const char *err)
 {
-    char t[16] = "-", fl[8] = "-", pc[8] = "-", ble[8] = "-";
+    char t[16] = "-", hm[16] = "-", fl[8] = "-", pc[8] = "-", ble[8] = "-";
     if (u->has_temp)   fmt_temp(t, sizeof t, u->temp_c);
+    if (u->has_hum)    fmt_temp(hm, sizeof hm, u->hum_pct);
     if (u->has_floor)  snprintf(fl, sizeof fl, "%d", u->floor);
     if (u->has_people) snprintf(pc, sizeof pc, "%u", u->people_count);
     if (u->has_ble)    snprintf(ble, sizeof ble, "%u", u->ble_count);
-    log_printf("[dbg]   parsed id=%s room_id=%lu people_count=%s ble_count=%s temp_c=%s floor=%s"
+    log_printf("[dbg]   parsed id=%s room_id=%lu people_count=%s ble_count=%s temp_c=%s hum_pct=%s floor=%s"
                " hazard=%s name=%s%s%s -> %s\r\n",
-               u->node_id[0] ? u->node_id : "(numeric)", (unsigned long)u->room_id, pc, ble, t, fl,
+               u->node_id[0] ? u->node_id : "(numeric)", (unsigned long)u->room_id, pc, ble, t, hm, fl,
                u->has_hazard ? u->hazard : "-", u->has_name ? "\"" : "-",
                u->has_name ? u->name : "", u->has_name ? "\"" : "",
                err ? err : "OK");
@@ -403,6 +422,8 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
             parse_sensors(v.raw, v.raw_len, &u);
         } else if (strcmp(key, "temp_c") == 0) {   /* flat alias of sensors.temp_c */
             set_temp(&v, &u);
+        } else if (strcmp(key, "hum_pct") == 0) {  /* flat alias of sensors.hum_pct */
+            set_hum(&v, &u);
         } else if (strcmp(key, "room_name") == 0 || strcmp(key, "name") == 0) {
             if (v.type == JM_STRING) {
                 snprintf(u.name, sizeof u.name, "%s", sval);
@@ -906,13 +927,15 @@ void room_state_debug_dump(uint32_t now_ms)
     for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
         const room_t *r = &s_rooms[i];
         if (!r->in_use) continue;
-        char tmp[16] = "-";
+        char tmp[16] = "-", hum[16] = "-", ble[8] = "-";
+        if (r->has_ble) snprintf(ble, sizeof ble, "%u", r->ble_devices);
         const uint8_t *ip = (const uint8_t *)&r->source_ip; /* network byte order */
         if (r->has_temp) fmt_temp(tmp, sizeof tmp, r->temp_c);
-        log_printf("[dbg] %-12s room %-9lu \"%s\" fl %d people %u%s temp %s hazard %s %s"
+        if (r->has_hum)  fmt_temp(hum, sizeof hum, r->hum_pct);
+        log_printf("[dbg] %-12s room %-9lu \"%s\" fl %d people %u%s ble %s temp %s hum %s%% hazard %s %s"
                    " seen %lu ms ago from %u.%u.%u.%u, %lu updates%s\r\n",
                    r->node_id[0] ? r->node_id : "(numeric)", (unsigned long)r->room_id, r->name,
-                   r->floor, r->people_count, r->people_counted ? "(cam)" : "(ble)", tmp, r->hazard,
+                   r->floor, r->people_count, r->people_counted ? "(cam)" : "(ble)", ble, tmp, hum, r->hazard,
                    hazard_active(r) ? "BLOCKED" : (compute_stale(r, now_ms) ? "STALE" : "SAFE"),
                    (unsigned long)age_ms(r, now_ms), ip[0], ip[1], ip[2], ip[3],
                    (unsigned long)r->update_count, r->reported ? "" : " (never reported)");
@@ -1018,11 +1041,23 @@ static void jw_room(jw_t *w, const room_t *r, uint32_t now_ms)
     } else {
         jw_printf(w, "null");
     }
+    jw_printf(w, ",\"has_temp\":%s,\"hum_pct\":", r->has_temp ? "true" : "false");
+    if (r->has_hum) {
+        jw_coord(w, r->hum_pct);
+    } else {
+        jw_printf(w, "null");
+    }
+    jw_printf(w, ",\"has_hum\":%s,\"ble_devices\":", r->has_hum ? "true" : "false");
+    if (r->has_ble) {
+        jw_printf(w, "%u", r->ble_devices);
+    } else {
+        jw_printf(w, "null");
+    }
     jw_printf(w,
-              ",\"has_temp\":%s,\"people_count\":%u,\"hazard\":\"%s\",\"stale\":%s,\"online\":%s,"
+              ",\"people_count\":%u,\"hazard\":\"%s\",\"stale\":%s,\"online\":%s,"
               "\"state\":\"%s\",\"last_seen_ago_ms\":%lu,\"hazard_for_ms\":%lu,"
               "\"updates\":%lu,\"reported\":%s,\"x\":",
-              r->has_temp ? "true" : "false", r->people_count, r->hazard, stale ? "true" : "false",
+              r->people_count, r->hazard, stale ? "true" : "false",
               r->online ? "true" : "false", state,
               (unsigned long)age_ms(r, now_ms),
               haz ? (unsigned long)(now_ms - r->hazard_since_ms) : 0ul,
