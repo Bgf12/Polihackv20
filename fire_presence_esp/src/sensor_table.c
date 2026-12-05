@@ -14,6 +14,9 @@ extern const sensor_driver_t sensor_fake_driver;
 #if SENSOR_DHT11_ENABLED
 extern const sensor_driver_t sensor_dht11_driver;
 #endif
+#if SENSOR_GAS_ENABLED
+extern const sensor_driver_t sensor_gas_driver;
+#endif
 
 static const sensor_driver_t *const s_table[] = {
 #if SENSOR_FAKE_ENABLED
@@ -21,6 +24,9 @@ static const sensor_driver_t *const s_table[] = {
 #endif
 #if SENSOR_DHT11_ENABLED
     &sensor_dht11_driver,
+#endif
+#if SENSOR_GAS_ENABLED
+    &sensor_gas_driver,
 #endif
     NULL,   /* keeps the array non-empty when no sensor is enabled */
 };

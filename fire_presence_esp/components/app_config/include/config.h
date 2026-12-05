@@ -154,6 +154,44 @@
 #define SENSOR_DHT11_TEMP_MIN_C   (-20.0f)  /* plausibility window */
 #define SENSOR_DHT11_TEMP_MAX_C   60.0f
 
+/* Gas sensor: reports gas_mv (calibrated ADC millivolts).
+ * PLACEHOLDER hardware: potentiometer between 3V3 and GND, wiper on XIAO
+ * D9 = GPIO8 (ADC1 channel 7; also the Sense SD-slot MISO: slot stays empty).
+ * A real analog gas sensor output can replace the wiper later (max ~3.1 V). */
+#define SENSOR_GAS_ENABLED        1
+#define SENSOR_GAS_GPIO           8      /* XIAO D9, must be an ADC1 pin */
+#define SENSOR_GAS_INTERVAL_MS    1000
+#define SENSOR_GAS_SAMPLES        16     /* averaged per read (each takes microseconds) */
+
+/* ===== Hazards (R18): sent as the gateway "hazard" key ================
+ * Easy to change: the thresholds below, and HAZARD_RULES (add, remove or
+ * reorder lines). A rule RAISES its hazard when the sensor value is >= ON
+ * and CLEARS it only when the value drops below OFF (OFF < ON, so a value
+ * hovering at the threshold does not flip the alarm every report).
+ * - one or more rules active -> the FIRST active rule in the list is sent
+ *   (the gateway holds one hazard per room, so list order = priority)
+ * - every enabled rule has a fresh reading and none is active -> SAFE
+ * - otherwise (a rule's sensor missing or unhealthy, none active) -> the
+ *   key is omitted: the gateway keeps its last hazard, so a dead sensor can
+ *   never clear a real alarm
+ * Names: <= 15 chars; the gateway upper-cases them and treats NONE, OK,
+ * CLEAR, SAFE as "no hazard". */
+#define HAZARD_ENABLED            1      /* 0: never send "hazard" */
+#define HAZARD_SAFE_VALUE         "SAFE"
+
+#define HAZARD_FIRE_ENABLED       1
+#define HAZARD_FIRE_ON_C          45.0f  /* DHT11 reads at most ~50 C: keep ON below that */
+#define HAZARD_FIRE_OFF_C         42.0f
+
+#define HAZARD_SMOKE_ENABLED      1
+#define HAZARD_SMOKE_ON_MV        2000.0f  /* placeholder: pot turned past ~2/3 */
+#define HAZARD_SMOKE_OFF_MV       1800.0f
+
+/*              enabled               name     sensor key  raise at            clear below */
+#define HAZARD_RULES(X) \
+    X(HAZARD_FIRE_ENABLED,  "FIRE",  "temp_c", HAZARD_FIRE_ON_C,   HAZARD_FIRE_OFF_C) \
+    X(HAZARD_SMOKE_ENABLED, "SMOKE", "gas_mv", HAZARD_SMOKE_ON_MV, HAZARD_SMOKE_OFF_MV)
+
 /* ===== Serial JSON telemetry + diagnostics =========================== */
 #define SERIAL_JSON_PERIOD_MS     1000
 #define DIAG_LOG_PERIOD_MS        30000
@@ -210,12 +248,20 @@ _Static_assert(VISION_CAPTURE_PERIOD_MS >= 5000, "YOLO11n 640 needs seconds per 
 _Static_assert(VISION_TASK_PRIO <= SERIAL_JSON_TASK_PRIO && VISION_TASK_PRIO < SENSOR_TASK_PRIO,
                "vision must not outrank any core-0 task (its esp-dl worker runs on core 0)");
 _Static_assert(!(SENSOR_FAKE_ENABLED && SENSOR_DHT11_ENABLED), "fake and DHT11 sensors both report temp_c");
-_Static_assert(SENSOR_DHT11_GPIO != CAM_PIN_XCLK && SENSOR_DHT11_GPIO != CAM_PIN_SIOD &&
-               SENSOR_DHT11_GPIO != CAM_PIN_SIOC && SENSOR_DHT11_GPIO != CAM_PIN_Y9 &&
-               SENSOR_DHT11_GPIO != CAM_PIN_Y8 && SENSOR_DHT11_GPIO != CAM_PIN_Y7 &&
-               SENSOR_DHT11_GPIO != CAM_PIN_Y6 && SENSOR_DHT11_GPIO != CAM_PIN_Y5 &&
-               SENSOR_DHT11_GPIO != CAM_PIN_Y4 && SENSOR_DHT11_GPIO != CAM_PIN_Y3 &&
-               SENSOR_DHT11_GPIO != CAM_PIN_Y2 && SENSOR_DHT11_GPIO != CAM_PIN_VSYNC &&
-               SENSOR_DHT11_GPIO != CAM_PIN_HREF && SENSOR_DHT11_GPIO != CAM_PIN_PCLK,
-               "DHT11 pin collides with a camera pin");
+#define CAM_PIN_FREE(p) ((p) != CAM_PIN_XCLK && (p) != CAM_PIN_SIOD && (p) != CAM_PIN_SIOC && \
+    (p) != CAM_PIN_Y9 && (p) != CAM_PIN_Y8 && (p) != CAM_PIN_Y7 && (p) != CAM_PIN_Y6 &&       \
+    (p) != CAM_PIN_Y5 && (p) != CAM_PIN_Y4 && (p) != CAM_PIN_Y3 && (p) != CAM_PIN_Y2 &&       \
+    (p) != CAM_PIN_VSYNC && (p) != CAM_PIN_HREF && (p) != CAM_PIN_PCLK)
+_Static_assert(CAM_PIN_FREE(SENSOR_DHT11_GPIO), "DHT11 pin collides with a camera pin");
+_Static_assert(CAM_PIN_FREE(SENSOR_GAS_GPIO), "gas sensor pin collides with a camera pin");
+_Static_assert(!(SENSOR_DHT11_ENABLED && SENSOR_GAS_ENABLED) || SENSOR_DHT11_GPIO != SENSOR_GAS_GPIO,
+               "DHT11 and gas sensor on the same pin");
+_Static_assert(SENSOR_GAS_GPIO >= 1 && SENSOR_GAS_GPIO <= 10, "gas sensor needs an ADC1 pin (GPIO1..10)");
+_Static_assert(SENSOR_GAS_SAMPLES >= 1 && SENSOR_GAS_SAMPLES <= 1024, "gas sample count");
+/* every hazard rule: OFF below ON (hysteresis), name fits the gateway limit */
+#define HAZARD_RULE_CHECK(en, nm, k, on, off)                                        \
+    _Static_assert((off) < (on), "hazard rule " nm ": clear-below must be < raise-at"); \
+    _Static_assert(sizeof(nm) - 1 <= REPORT_HAZARD_MAX, "hazard name " nm " too long");
+HAZARD_RULES(HAZARD_RULE_CHECK)
+_Static_assert(sizeof(HAZARD_SAFE_VALUE) - 1 <= REPORT_HAZARD_MAX, "HAZARD_SAFE_VALUE too long");
 _Static_assert(MESH_CHANNEL >= 0 && MESH_CHANNEL <= 13, "channel 0 (auto) or 1..13");

@@ -40,12 +40,23 @@ Every report, node to root and root to gateway, is the gateway's room object:
   `ble_count` instead only for nodes that have never sent `people_count`.
 - `floor` (`REPORT_FLOOR`) and `room_name` (the node ID) are only initial
   values; renaming or moving the room in the app or dashboard wins.
-- `hazard` is never sent: the gateway reads `"NONE"` as "all clear", so a
-  default value would cancel real alarms.
+- `hazard`: `FIRE` when `temp_c` reaches `HAZARD_FIRE_ON_C` (45), `SMOKE`
+  when `gas_mv` reaches `HAZARD_SMOKE_ON_MV` (2000), otherwise `SAFE`. An
+  alarm stays on until the value drops below its `..._OFF` threshold. If
+  both are active, the first rule in `HAZARD_RULES` wins (FIRE). `SAFE` is
+  sent only when every hazard sensor has a fresh reading; if one is missing
+  or failing the key is left out, so the gateway keeps its last state. All
+  thresholds and rules are in the Hazards block of `config.h`;
+  `HAZARD_ENABLED 0` switches the key off.
 - Serial JSON: while vision is unhealthy, `vision_state`, `state_ms` and
   `vision_detail` say which stage it is in, for how long, and why it failed.
 - `temp_c`, `hum_pct`: DHT11 on pin D10, read every 2 s (left out when the
   sensor is missing or failing).
+- `gas_mv`: gas sensor on pin D9, in calibrated millivolts (average of 16
+  ADC reads, every 1 s). For now the "gas sensor" is a potentiometer between
+  3V3 and GND with its wiper on D9: turn it past ~2/3 to trigger `SMOKE`.
+  A real analog gas sensor can replace it (max ~3.1 V on the pin; use a
+  divider for 5 V modules).
 
 ## How the two cores are used
 

@@ -127,7 +127,7 @@ static int normalize_room(const char *json, size_t len, char *out, size_t cap)
         fl->valueint >= -10 && fl->valueint <= 99) {
         append(tail, sizeof(tail), &tl, ",\"floor\":%d", fl->valueint);
     }
-    const cJSON *hz = cJSON_GetObjectItemCaseSensitive(root, "hazard");   /* never generated here */
+    const cJSON *hz = cJSON_GetObjectItemCaseSensitive(root, "hazard");   /* from the node hazard rules (R18) */
     if (cJSON_IsString(hz) && safe_text(hz->valuestring, REPORT_HAZARD_MAX)) {
         append(tail, sizeof(tail), &tl, ",\"hazard\":\"%s\"", hz->valuestring);
     }

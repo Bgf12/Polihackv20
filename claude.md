@@ -18,7 +18,11 @@ BLE devices are nearby, and the room's temperature and humidity, every 3 s.
   advertiser addresses heard above -72 dBm in the last 20 s (`ble_count`).
   Phones rotate addresses, so this is an estimate, not a person count.
 - **Sensors:** a DHT11 on pin D10 gives `temp_c` and `hum_pct` every 2 s,
-  through a pluggable sensor registry.
+  and a gas sensor on D9 gives `gas_mv` every 1 s (placeholder hardware: a
+  potentiometer), through a pluggable sensor registry.
+- **Hazards:** configurable threshold rules turn sensor values into the
+  gateway's `hazard` key: `FIRE` (temperature too high), `SMOKE` (gas
+  sensor too high), otherwise `SAFE`.
 - **Network:** nodes form an ESP-WIFI-MESH. Every node sends its report to
   the mesh root. The root validates each report and forwards the reports,
   batched as JSON arrays, over UDP to the Room Gateway on the building LAN
@@ -28,9 +32,10 @@ BLE devices are nearby, and the room's temperature and humidity, every 3 s.
   only at the lowest priority, so it can never slow mesh or BLE down.
 
 ```
-node:  camera --YOLO11n--> people_count ┐
-       BLE scan ---------> ble_count    ├-> report (every 3 s) --mesh--> root
-       DHT11 ------------> sensors      ┘
+node:  camera --YOLO11n--------> people_count ┐
+       BLE scan ---------------> ble_count    │
+       DHT11, gas -------------> sensors      ├-> report (every 3 s) --mesh--> root
+       sensors --HAZARD_RULES--> hazard       ┘
 root:  reports from all nodes (incl. itself) -> validate -> batch -> UDP -> gateway
 ```
 
@@ -81,8 +86,12 @@ root:  reports from all nodes (incl. itself) -> validate -> batch -> UDP -> gate
   PWDN -1, RESET -1, XCLK 10, SIOD 40, SIOC 39, Y9 48, Y8 11, Y7 12, Y6 14,
   Y5 16, Y4 18, Y3 17, Y2 15, VSYNC 38, HREF 47, PCLK 13
 - DHT11 data: D10 = GPIO9, 4.7-10 kOhm pull-up to 3V3. GPIO9 is also the
-  Sense SD-slot MOSI: the SD slot stays empty. A compile-time check rejects
-  any sensor pin that collides with a camera pin
+  Sense SD-slot MOSI: the SD slot stays empty
+- Gas sensor (placeholder: potentiometer 3V3-GND, wiper): D9 = GPIO8 =
+  ADC1 channel 7 (also the SD-slot MISO). Input max ~3.1 V (12 dB
+  attenuation); a 5 V gas module needs a divider
+- Compile-time checks reject a sensor pin that collides with a camera pin,
+  two sensors on one pin, and a gas pin that is not ADC1
 
 ## Functional requirements
 
@@ -114,7 +123,9 @@ R6. [done] Failed sends (no parent, no route, queue full, sendto error) are
     normal: logged at low severity, never crash or block.
 R7. [done] Sensors: one interface (name, init, read -> named values, own
     sample interval), enabled per sensor in config.h. Reads run on their own
-    task. Current set: DHT11 (temp_c, hum_pct). A fake constant sensor
+    task. Current set: DHT11 (temp_c, hum_pct), gas (gas_mv: averaged,
+    eFuse-calibrated ADC millivolts; no calibration -> sensor off, never a
+    raw guess). A fake constant sensor
     exists for tests (SENSOR_FAKE_ENABLED, off; it also reports temp_c, so a
     compile-time check forbids both at once).
 R8. [done] Reports carry the latest value of every enabled, healthy,
@@ -162,6 +173,16 @@ R17. [done] Vision health: vision is unhealthy, and people_count is omitted
     loading, in which case the model is unloaded again), or no picture was
     analysed successfully in the last 3 periods (27 s). One failed picture
     keeps the previous count. BLE, sensors and mesh keep working regardless.
+R18. [built] Hazards: rules in config.h (HAZARD_RULES: enabled, name,
+    sensor key, raise-at, clear-below). Defaults: FIRE when temp_c >= 45
+    (clears below 42), SMOKE when gas_mv >= 2000 (clears below 1800). Each
+    rule latches until its value drops below clear-below (hysteresis).
+    Evaluated on every report from the same sensor values the report
+    carries. Result: the first active rule in list order (= priority, the
+    gateway holds one hazard per room); "SAFE" when every enabled rule has a
+    fresh reading and none is active; otherwise the key is omitted (the
+    gateway keeps the last hazard, so a dead sensor never clears an alarm,
+    and an active alarm keeps being sent while its sensor is silent).
 
 ## Report format (frozen: do not change without asking)
 
@@ -196,12 +217,13 @@ Firmware rules for this format:
   `room_name` (= node ID), `online:true` always; `people_count` only while
   vision is healthy (PEOPLE_COUNT_SOURCE_VISION, default) or always = ble_count
   (PEOPLE_COUNT_SOURCE_BLE, for camera-less deployments); `floor` =
-  REPORT_FLOOR (1) when REPORT_FLOOR_ENABLED
+  REPORT_FLOOR (1) when REPORT_FLOOR_ENABLED; `hazard` per R18
 - Never a BLE guess or a fake 0 in people_count under VISION: sending one
   would switch off the gateway's own BLE fallback for that node
-- `hazard` is never generated: "NONE" clears alarms, so a default value
-  would cancel a real fire alarm within one report. The root passes it
-  through only if a future hazard source puts it in a node report
+- `hazard` (R18, user request 2026-12-05): "SAFE" clears alarms at the
+  gateway, so it is sent ONLY when every enabled hazard sensor has a fresh
+  reading below its threshold; never as a default. Hazard names <= 15
+  chars (compile-time check). The hazard is never dropped for size
 - Sensor keys carry their unit (temp_c, hum_pct, pressure_hpa, ...), stay
   nested under "sensors", match [A-Za-z0-9_]{1,32}, and are never renamed
   once released (add a new key instead)
@@ -243,7 +265,8 @@ Components (each with a .h API, no cross-includes of internals):
 | mesh_net | init, start, send_to_root, is_root, node_id, get_status | Wi-Fi + mesh, root tracking, callbacks on_root_rx / on_root_changed / on_root_ip; knows nothing about payloads |
 | ble_scanner | init, start, get_count | NimBLE passive observer, address table |
 | sensor_registry | register, sample_all, get_latest | holds drivers, health, latest values; slow sensors never block get_latest |
-| sensor_drivers | one .c per sensor (sensor_dht11.c, sensor_fake.c) | implement sensor_driver_t |
+| sensor_drivers | one .c per sensor (sensor_dht11.c, sensor_gas.c, sensor_fake.c) | implement sensor_driver_t |
+| hazard | evaluate(values, n) | R18 rules -> hazard string; pure logic, host-testable, used by telemetry |
 | telemetry | build_report(buf, len) | builds the node report (format above) from mesh_net, ble_scanner, registry, camera_vision |
 | uplink | init, set_active, submit | root only: validate, batch, UDP send, read replies |
 | camera_vision | init, start, get_snapshot, state_name | camera + esp-dl YOLO11n (vision_infer.cpp, vision_model.h) |
@@ -340,7 +363,12 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 - Gateway IP is fixed until R9 exists; UDP gives no connection error, so
   only missing replies reveal a wrong IP
 - More than 32 nodes evicts rooms at the gateway (out of scope)
-- Hazard latching: a "NONE" sent by mistake clears a real alarm
+- Hazard latching: a "SAFE" sent by mistake clears a real alarm (hence
+  the R18 rule: SAFE only with fresh readings from every hazard sensor)
+- FIRE from a DHT11: it measures air at the node, reads at most ~50 °C and
+  reacts slowly; it is a demo trigger, not a fire detector
+- Gas thresholds are in placeholder millivolts; a real sensor (e.g. MQ-2)
+  needs warm-up time and its own calibration before SMOKE means smoke
 - No authentication on gateway ingest
 - sdkconfig.defaults vs. a stale generated sdkconfig
 - Thermal: inference loads both cores for seconds every 9 s in a small
@@ -350,9 +378,9 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 ## Extension points (design for, don't implement)
 
 - New sensor types (pressure, light, battery voltage, ...)
-- Hazard sources (smoke, gas, flood): a string value mapped to "hazard",
-  repeated every report while active, cleared with "NONE" only while the
-  sensor is healthy and reads clear
+- More hazard rules (flood, gas types): one line in HAZARD_RULES
+- Real gas sensor in place of the potentiometer (ppm conversion inside
+  sensor_gas.c; heater warm-up before the value counts)
 - R9 gateway discovery and R10 offline children (planned, see todo)
 - YOLO11n 320 model (~4x faster, sees fewer small people): sdkconfig switch
   + vision_model.h
@@ -396,7 +424,12 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
   delaying mesh or BLE (user: "use both cores fully", "BLE discovery and
   wifi mesh stays fast")
 - Auto exposure stays on (room lighting changes over a day)
-- hazard never generated (see Report format)
+- Hazards (R18, user request): FIRE from temperature, SMOKE from the gas
+  sensor, SAFE otherwise; rules and thresholds in config.h; SAFE only with
+  fresh readings, omitted otherwise, so no stale data clears an alarm
+- Gas sensor placeholder: potentiometer on D9, reported as calibrated
+  millivolts (gas_mv) so the threshold stays meaningful when a real sensor
+  replaces it
 - Model embedded in the app (7 MB partition) so one upload flashes code and
   model; packed by tools/pio_espdl_model.py
 - First sensor: DHT11 on D10, read via RMT RX (no busy-wait); fake sensor
@@ -410,7 +443,7 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 ## Stages and process
 
 Done: 1 (mesh), 2 (BLE), 3 (combined report over mesh), 3b (sensor registry),
-3c (DHT11), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
+3c (DHT11), gas sensor + hazards (R18, built, not yet on hardware), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
 dual-core, memory fixes; user reports "kind of accurate occupancy").
 To do: 4a (gateway_discovery, R9), 4c (offline children R10 and root
 changeover check), 5 (diagnostics and hardening).
@@ -430,6 +463,8 @@ gateway dashboard and tools/sim_esp_nodes.py running alongside.
 - BLE_RSSI_MIN_DBM (-72): read a known phone's RSSI at the room edge, set the
   cutoff a few dB below; repeat just outside the room
 - VISION_LOCK_AUTO_CONTROLS: only for rooms with constant lighting
+- Hazard thresholds (HAZARD_*_ON / _OFF): watch `gas_mv` / `temp_c` in the
+  reports, set ON where the alarm should start and OFF a little below
 
 ## Open questions (ask, don't guess)
 
@@ -462,4 +497,5 @@ anything that breaks the frozen report format, then implement."
 - v6: one report format = gateway room object on both hops (separate
   mesh/gateway contracts dropped, people_count = camera only, hazard never
   generated, floor added); vision state in serial JSON; camera PSRAM DMA
-  and vision stack in PSRAM to free internal RAM
+  and vision stack in PSRAM to free internal RAM. Later: gas sensor on D9
+  (potentiometer placeholder) and hazard rules (R18: FIRE, SMOKE, SAFE)
