@@ -6,16 +6,6 @@ import requests
 
 GATEWAY = "http://192.168.0.102"   # your gateway's IP
 
-# One entry per floor.
-#   number:  the first digit of the room ids on that floor
-#   map:     the SVG file in the assets folder
-#   viewbox: [min_x, min_y, width, height] copied from that SVG
-FLOORS = [
-    {"number": 1, "name": "Floor 1", "map": "gateway"},
-    {"number": 2, "name": "Floor 2", "map": "floor_2.svg", "viewbox": [0, 0, 800, 600]},
-    {"number": 3, "name": "Floor 3", "map": "floor_3.svg", "viewbox": [0, 0, 800, 600]},
-]
-
 # ---------- colors (hex codes) ----------
 BG = "#0f141b"        # page background
 PANEL = "#151b24"     # side panel and top bar
@@ -35,22 +25,30 @@ STATE_COLORS = {
     "UNKNOWN": GREY,
 }
 
-BUILDING_COLORS = {
-    "NORMAL": GREEN,
-    "DEGRADED": ORANGE,
-    "EMERGENCY": RED,
-}
-
-DEFAULT_VIEWBOX = [0.0,  0.0, 800.0, 600.0]
-PANEL_WIDTH = 110   # width of the floor list on the left
+DEFAULT_VIEWBOX = [0.0, 0.0, 800.0, 600.0]
+PANEL_WIDTH = 140   # width of the floor list on the left
 EXTRA_MARGIN = 0    # raise this (for example 20) if the plan is cut off at the edges
 STATUS_HEIGHT = 52  # height of the top bar
 PLAN_PADDING = 12   # empty space around the plan
 
 
-def floor_of(room):
-    """Floor number = first digit of the room id (101 -> 1, 205 -> 2)."""
-    return int(str(room["room_id"])[0])
+def building_color(status):
+    """NORMAL, DEGRADED or CRITICAL_<HAZARD> -> a color."""
+    if status == "NORMAL":
+        return GREEN
+    if status == "DEGRADED":
+        return ORANGE
+    if status.startswith("CRITICAL") or status == "EMERGENCY":
+        return RED
+    return GREY
+
+
+def find_floor(floors, number):
+    """Find one floor's summary in the list from the gateway."""
+    for info in floors:
+        if info["floor"] == number:
+            return info
+    return None
 
 
 def make_chip(label, value, color=TEXT):
@@ -70,11 +68,8 @@ def make_chip(label, value, color=TEXT):
     )
 
 
-
-def uses_gateway_map(floor):
-    return floor["map"] == "gateway"
-
 def read_viewbox(svg_text):
+    """Find the viewBox of an SVG: [min_x, min_y, width, height]."""
     match = re.search(r'viewBox\s*=\s*["\']([^"\']+)["\']', svg_text)
     if match:
         try:
@@ -91,8 +86,9 @@ def download_status():
     response.raise_for_status()
     return response.json()
 
-def download_map():
-    response = requests.get(GATEWAY + "/api/map", timeout=5)
+
+def download_map(floor):
+    response = requests.get(GATEWAY + "/api/map", params={"floor": floor}, timeout=5)
     response.raise_for_status()
     return response.content
 
@@ -140,55 +136,73 @@ def main(page: ft.Page):
         bgcolor=BG,
     )
 
-    selected = {"index": 0}   # which floor is open
-    latest = {"data": None}   # the last status we received
-    floor_alerts = {}         # floor number -> True if it has a hazard
-    gateway_map = {"version" : None, "bytes" : None, "viewbox" : list(DEFAULT_VIEWBOX)}
+    selected = {"floor": None}    # the number of the floor that is open
+    latest = {"data": None}       # the last status we received
+    plans = {}                    # floor number -> {"version", "bytes", "viewbox"}
+    floor_sig = {"value": None}   # tells us when the floor list must be redrawn
 
     # ---------- the floor list on the left ----------
     floor_column = ft.Column(spacing=6)
 
     def refresh_floor_buttons():
         floor_column.controls.clear()
-        for i, floor in enumerate(FLOORS):
-            is_selected = i == selected["index"]
-            has_alert = floor_alerts.get(floor["number"], False)
+        data = latest["data"]
+        if data is None:
+            return
 
-            if is_selected:
-                color = ft.Colors.BLUE
-            elif has_alert:
-                color = ft.Colors.RED
-            else:
-                color = ft.Colors.GREY
+        for info in data["floors"]:
+            number = info["floor"]
+            is_selected = number == selected["floor"]
+            has_alert = info["active_alerts"] > 0
 
-            label = floor["name"] + ("  !" if has_alert else "")
+            # a small dot that turns red when this floor has a hazard
+            dot = ft.Container(
+                width=10, height=10, border_radius=5, bgcolor=RED if has_alert else OFF
+            )
+
             floor_column.controls.append(
                 ft.Container(
-                    content=ft.Text(
-                        label,
-                        color=ft.Colors.WHITE,
-                        weight=ft.FontWeight.BOLD if is_selected else ft.FontWeight.NORMAL,
+                    content=ft.Row(
+                        [
+                            dot,
+                            ft.Text(
+                                info["floor_name"],
+                                size=13,
+                                color=TEXT,
+                                weight=ft.FontWeight.BOLD if is_selected else ft.FontWeight.NORMAL,
+                                expand=True,
+                                max_lines=2,
+                                overflow=ft.TextOverflow.ELLIPSIS,
+                            ),
+                        ],
+                        spacing=8,
                     ),
-                    bgcolor=color,
+                    bgcolor=ACCENT if is_selected else CARD,
                     padding=10,
-                    border_radius=8,
-                    on_click=lambda e, index=i: select_floor(index),
+                    border_radius=10,
+                    on_click=lambda e, n=number: select_floor(n),
                 )
             )
 
     floor_panel = ft.Container(
-        content=floor_column,
+        content=ft.Column(
+            [
+                ft.Text("FLOORS", size=11, weight=ft.FontWeight.BOLD, color=MUTED),
+                floor_column,
+            ],
+            spacing=10,
+        ),
         width=PANEL_WIDTH,
         padding=8,
-        bgcolor=ft.Colors.BLACK,
+        bgcolor=PANEL,
     )
 
     # ---------- map and rooms ----------
-        
-    def floor_viewbox(floor):
-        if uses_gateway_map(floor):            
-            return gateway_map["viewbox"]
-        return floor["viewbox"]
+    def current_viewbox():
+        plan = plans.get(selected["floor"])
+        if plan is None:
+            return DEFAULT_VIEWBOX
+        return plan["viewbox"]
 
     def safe_insets():
         """Space taken by the notch and system bars: (left+right, top+bottom)."""
@@ -200,12 +214,15 @@ def main(page: ft.Page):
 
     def resize_plan():
         """Make plan_box the biggest box with the plan's shape that fits the screen."""
-        floor = FLOORS[selected["index"]]
-        _, _, plan_w, plan_h = floor_viewbox(floor)
+        _, _, plan_w, plan_h = current_viewbox()
         inset_x, inset_y = safe_insets()
 
-        free_w = max((page.width or 800) - PANEL_WIDTH - inset_x - EXTRA_MARGIN, 1)
-        free_h = max((page.height or 600) - inset_y - EXTRA_MARGIN, 1)
+        free_w = max(
+            (page.width or 800) - PANEL_WIDTH - inset_x - EXTRA_MARGIN - 2 * PLAN_PADDING, 1
+        )
+        free_h = max(
+            (page.height or 600) - inset_y - EXTRA_MARGIN - STATUS_HEIGHT - 2 * PLAN_PADDING, 1
+        )
 
         ratio = plan_w / plan_h
         if free_w / free_h > ratio:
@@ -221,100 +238,97 @@ def main(page: ft.Page):
         plan_box.height = box_h
 
     def set_map():
-        floor = FLOORS[selected["index"]]
         resize_plan()
-
-        if uses_gateway_map(floor):
-            if gateway_map["bytes"] is None:
-                map_holder.content = None   # still downloading
-                return
-            source = gateway_map["bytes"]
-            error_text = "The map from the gateway could not be drawn"
-        else:
-            source = floor["map"]
-            error_text = f"Could not load {floor['map']}"
+        plan = plans.get(selected["floor"])
+        if plan is None:
+            map_holder.content = None   # not downloaded yet
+            return
 
         map_holder.content = ft.Image(
-            src=source,
+            src=plan["bytes"],
             fit=ft.BoxFit.FILL,
             expand=True,
-            error_content=ft.Text(error_text, color=ft.Colors.WHITE),
+            error_content=ft.Text("The floor plan could not be drawn", color=BG),
         )
 
     def make_label(room):
         state = room["state"]
+        color = STATE_COLORS.get(state, GREY)
 
         if state == "UNKNOWN":
             seconds = room["last_seen_ago_ms"] // 1000
             main_text = "no data"
+            main_size = 14
             small_text = f"last seen {seconds}s ago"
+            small_color = MUTED
         elif state == "BLOCKED":
             main_text = str(room["people_count"])
+            main_size = 22
             small_text = room["hazard"]
+            small_color = color
         else:
             main_text = str(room["people_count"])
+            main_size = 22
             small_text = ""
+            small_color = MUTED
 
         lines = [
-            ft.Text(room["room_name"], size=12, color=ft.Colors.WHITE),
-            ft.Text(main_text, size=22, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+            ft.Container(width=36, height=4, bgcolor=color, border_radius=2),
+            ft.Text(room["room_name"], size=11, color=MUTED),
+            ft.Text(main_text, size=main_size, weight=ft.FontWeight.BOLD, color=TEXT),
         ]
         if small_text:
-            lines.append(ft.Text(small_text, size=12, color=ft.Colors.WHITE))
+            lines.append(
+                ft.Text(small_text, size=11, weight=ft.FontWeight.BOLD, color=small_color)
+            )
+        if room.get("has_temp") and room.get("temp_c") is not None:
+            lines.append(
+                ft.Text(
+                    f"{room['temp_c']:.1f} °C",
+                    size=11,
+                    color=RED if state == "BLOCKED" else MUTED,
+                )
+            )
 
         return ft.Container(
             content=ft.Column(
                 lines,
-                spacing=0,
+                spacing=2,
                 tight=True,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            bgcolor=STATE_COLORS.get(state, ft.Colors.GREY),
+            bgcolor=CARD,
             padding=8,
-            border_radius=8,
+            border_radius=10,
         )
 
     def show_rooms():
         data = latest["data"]
-        if data is None:
+        floor_number = selected["floor"]
+        if data is None or floor_number is None:
             return
 
-        # which floors have a hazard? (for the red marks in the list)
-        new_alerts = {
-            f["number"]: any(
-                floor_of(r) == f["number"] and r["hazard"] != "NONE"
-                for r in data["rooms"]
-            )
-            for f in FLOORS
-        }
-        if new_alerts != floor_alerts:
-            floor_alerts.clear()
-            floor_alerts.update(new_alerts)
+        info = find_floor(data["floors"], floor_number)
+        if info is None:
+            return
+
+        # redraw the floor list only when something in it changed
+        signature = (
+            floor_number,
+            tuple((f["floor"], f["floor_name"], f["active_alerts"] > 0) for f in data["floors"]),
+        )
+        if signature != floor_sig["value"]:
+            floor_sig["value"] = signature
             refresh_floor_buttons()
 
-        floor = FLOORS[selected["index"]]
-        min_x, min_y, width, height = floor_viewbox(floor)
+        min_x, min_y, width, height = current_viewbox()
 
         layer.controls.clear()
-        not_placed = 0
-        people = 0
-        unaccounted = 0
-        alerts = 0
-
         for room in data["rooms"]:
-            if floor_of(room) != floor["number"]:
-                continue  # this room belongs to another floor
-
-            if room["stale"]:
-                unaccounted += room["people_count"]
-            else:
-                people += room["people_count"]
-            if room["hazard"] != "NONE":
-                alerts += 1
-
+            if room["floor"] != floor_number:
+                continue  # this room is on another floor
             if not room.get("has_coords"):
-                not_placed += 1
-                continue  # no position on the map yet
+                continue  # no position on the plan yet
 
             fraction_x = (room["x"] - min_x) / width
             fraction_y = (room["y"] - min_y) / height
@@ -326,21 +340,38 @@ def main(page: ft.Page):
                 )
             )
 
-        text = (
-            f"{data['building_status']}  |  {floor['name']}: people {people},"
-            f" alerts {alerts}"
-        )
-        if unaccounted:
-            text += f", unaccounted {unaccounted}"
-        if not_placed:
-            text += f", not placed {not_placed}"
-        status.value = text
-        status_box.bgcolor = BUILDING_COLORS.get(data["building_status"], ft.Colors.GREY)
+        # the top bar
+        building = data["building_status"]
+        status_pill_text.value = building.replace("_", " ")
+        status_pill.bgcolor = building_color(building)
 
-    def select_floor(index):
-        selected["index"] = index
+        status_chips.controls.clear()
+        status_chips.controls.append(
+            ft.Text(info["floor_name"], size=14, weight=ft.FontWeight.BOLD, color=TEXT)
+        )
+        if data.get("alert_floors"):
+            numbers = ", ".join(str(n) for n in data["alert_floors"])
+            status_chips.controls.append(make_chip("Alert on floor", numbers, RED))
+        status_chips.controls.append(make_chip("People", info["floor_people"]))
+        status_chips.controls.append(
+            make_chip("Alerts", info["active_alerts"], RED if info["active_alerts"] else TEXT)
+        )
+        if info["unaccounted_people"]:
+            status_chips.controls.append(
+                make_chip("Unaccounted", info["unaccounted_people"], ORANGE)
+            )
+        not_placed = info["node_count"] - info["placed_nodes"]
+        if not_placed > 0:
+            status_chips.controls.append(make_chip("Not placed", not_placed, MUTED))
+        if info.get("max_temp_c") is not None:
+            hot = info["floor_status"].startswith("CRITICAL")
+            status_chips.controls.append(
+                make_chip("Max temp", f"{info['max_temp_c']:.1f} °C", RED if hot else TEXT)
+            )
+
+    def select_floor(number):
+        selected["floor"] = number
         set_map()
-        refresh_floor_buttons()
         show_rooms()   # redraw at once with the data we already have
         page.update()
 
@@ -351,27 +382,47 @@ def main(page: ft.Page):
                 data = await asyncio.to_thread(download_status)
                 latest["data"] = data
 
-                # download the gateway's plan only when it is needed and new
-                floor = FLOORS[selected["index"]]
-                if uses_gateway_map(floor) and data.get("map_version") != gateway_map["version"]:
-                    svg_bytes = await asyncio.to_thread(download_map)
-                    gateway_map["bytes"] = svg_bytes
-                    gateway_map["viewbox"] = read_viewbox(
-                        svg_bytes.decode("utf-8", errors="ignore")
-                    )
-                    gateway_map["version"] = data.get("map_version")
+                numbers = [f["floor"] for f in data["floors"]]
+                if not numbers:
+                    raise ValueError("the gateway reports no floors")
+
+                # first start, or the open floor was removed: pick floor 0 (or the first)
+                if selected["floor"] not in numbers:
+                    selected["floor"] = 0 if 0 in numbers else numbers[0]
+                    set_map()
+
+                # download this floor's plan only when it is missing or has changed
+                floor_number = selected["floor"]
+                info = find_floor(data["floors"], floor_number)
+                plan = plans.get(floor_number)
+                if plan is None or plan["version"] != info["map_version"]:
+                    svg_bytes = await asyncio.to_thread(download_map, floor_number)
+                    plans[floor_number] = {
+                        "version": info["map_version"],
+                        "bytes": svg_bytes,
+                        "viewbox": read_viewbox(svg_bytes.decode("utf-8", errors="ignore")),
+                    }
                     set_map()
 
                 show_rooms()
             except Exception as error:
-                status.value = f"No connection: {error}"
-                status_box.bgcolor = ft.Colors.GREY
+                status_pill_text.value = "OFFLINE"
+                status_pill.bgcolor = GREY
+                status_chips.controls.clear()
+                status_chips.controls.append(
+                    ft.Text(
+                        f"No connection: {error}",
+                        size=11,
+                        color=MUTED,
+                        max_lines=1,
+                        overflow=ft.TextOverflow.ELLIPSIS,
+                    )
+                )
             page.update()
             await asyncio.sleep(1)
 
     # ---------- put it all on screen ----------
     set_map()
-    refresh_floor_buttons()
 
     page.add(
         ft.SafeArea(
@@ -381,9 +432,10 @@ def main(page: ft.Page):
                 spacing=0,
                 controls=[
                     floor_panel,
-                    ft.Stack(
+                    ft.Column(
                         expand=True,
-                        controls=[plan_area, status_box],
+                        spacing=0,
+                        controls=[status_bar, plan_area],
                     ),
                 ],
             ),
@@ -401,4 +453,4 @@ def main(page: ft.Page):
 
 
 if __name__ == "__main__":
-    ft.run(main, assets_dir="assets")
+    ft.run(main)
