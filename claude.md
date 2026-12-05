@@ -1,570 +1,465 @@
-# Project: ESP32-S3 BLE counter + pluggable sensors over ESP-WIFI-MESH, reporting to the Room Gateway
+# Project: room occupancy nodes (camera + BLE + sensors) over ESP-WIFI-MESH, reporting to the Room Gateway
 
-> v6: contracts A and B are replaced by ONE format, the gateway's room
-> object, used on both hops (node -> root and root -> gateway):
->   {"v":1,"id":"node-A1B2C3","people_count":4,"ble_count":9,
->    "sensors":{"temp_c":21.4,"hum_pct":40},"floor":1,
->    "room_name":"node-A1B2C3","online":true}
-> Gateway key table (user, 2026-12-05): id (required, <=24 chars, "node-"+hex
-> -> room_id), v, people_count (camera count, 0..65535), ble_count (used by
-> the gateway as the people count only for nodes that NEVER sent
-> people_count), sensors.temp_c (-100..200; other sensor keys ignored),
-> floor (-10..99, initial only), hazard (<=15 chars; NONE/OK/CLEAR/SAFE/""/
-> null/false = no hazard), room_name (<=32 bytes, initial only), online
-> (false = stale at once). Unknown keys are ignored. Firmware rules:
-> people_count only while the camera is healthy (never a BLE guess, never a
-> fake 0); hazard is never generated (a default "NONE" would clear real
-> alarms); floor = REPORT_FLOOR from config.h; room_name = node ID; the root
-> validates each report, re-emits only the keys above and batches them into
-> a JSON array per datagram. Where the contract sections below disagree, v6
-> wins.
+Spec version v6 (2026-12-05). This file describes the project as it is
+built now; the history is condensed at the end. Firmware lives in
+`fire_presence_esp/`, every tunable in
+`fire_presence_esp/components/app_config/include/config.h`.
 
-> v5: the camera now counts people in the whole room with esp-dl YOLO11n
-> (COCO person class), one picture every 9 s, instead of FOMO doorway line
-> counting. R12-R17 rewritten, contract A "vision" shrinks to {"occupancy"}
-> (approved), inference uses both cores, first sensor is a DHT11 on D10.
-> See the v4 -> v5 changelog at the bottom. Where older text below talks
-> about FOMO, Edge Impulse, the tracker, line crossing or FPS, v5 wins.
+## Goal and working principle
 
-> v4: adds an overhead-doorway people counter using Edge Impulse FOMO on the
-> XIAO ESP32S3 Sense camera (requirements R12-R17, "vision" payload key,
-> core split, memory rules). BLE counting is retuned (RSSI filter, 20 s TTL,
-> 50 ms / 100 ms scan). Everything else from v2/v3 still applies.
-> v3: open questions answered (gateway at 192.168.0.102, each node = one room,
-> flat sensor keys, up to 32 nodes, PlatformIO Core 6.2.0 + latest ESP-IDF).
-> v2 changes still apply: uplink targets the STM32H7 Room Gateway (see
-> Room-Gateway-LAN-API-Guide.md). The mesh-internal payload (contract A) is
-> UNCHANGED. See the changelogs at the bottom.
+Each node is one room. It reports how many people are in that room, how many
+BLE devices are nearby, and the room's temperature and humidity, every 3 s.
 
-## Goal
+- **Camera (main people count):** every 9 s the node takes one 640x480
+  picture of the whole room and runs YOLO11n (esp-dl, COCO, INT8) on it.
+  The number of "person" detections is the room's `people_count`. The
+  picture never leaves the chip and is released right after inference.
+- **BLE (density estimate):** a passive NimBLE scan counts distinct
+  advertiser addresses heard above -72 dBm in the last 20 s (`ble_count`).
+  Phones rotate addresses, so this is an estimate, not a person count.
+- **Sensors:** a DHT11 on pin D10 gives `temp_c` and `hum_pct` every 2 s,
+  through a pluggable sensor registry.
+- **Network:** nodes form an ESP-WIFI-MESH. Every node sends its report to
+  the mesh root. The root validates each report and forwards the reports,
+  batched as JSON arrays, over UDP to the Room Gateway on the building LAN
+  (192.168.0.102:5005).
+- **Both cores:** core 0 runs networking, BLE, sensors and reporting;
+  core 1 runs the camera and inference. Inference also borrows core 0, but
+  only at the lowest priority, so it can never slow mesh or BLE down.
 
-Every node scans for BLE advertisers, counts devices currently in range, reads
-any attached sensors (e.g. temperature, types may change later), and reports
-the results over an ESP-WIFI-MESH network. The mesh root translates the reports
-into the gateway's room-object format and sends them to the Room Gateway on
-the building LAN.
+```
+node:  camera --YOLO11n--> people_count ┐
+       BLE scan ---------> ble_count    ├-> report (every 3 s) --mesh--> root
+       DHT11 ------------> sensors      ┘
+root:  reports from all nodes (incl. itself) -> validate -> batch -> UDP -> gateway
+```
 
-Each node is also a privacy-preserving overhead doorway people counter: the
-OV2640 camera looks straight down at a doorway, an Edge Impulse FOMO model
-detects heads/people on-device, a centroid tracker follows them, and crossings
-of a virtual line increment entries and exits. No image ever leaves the chip.
-BLE density monitoring and camera counting run side by side on the same node.
+## Environment (pinned)
 
-## Environment
-
-- Build system: PlatformIO, framework = espidf, board = <seeed_xiao_esp32s3>
-- PlatformIO Core: 6.2.0
-- ESP-IDF: latest available through PlatformIO's espressif32 platform. In
-  Stage 1, resolve the exact platform and ESP-IDF versions, pin both in
-  platformio.ini, and tell me the versions. Do not guess APIs: where the
-  esp_mesh, NimBLE or lwIP API differs between ESP-IDF 5.x releases, say so.
+- PlatformIO Core 6.2.0, platform `espressif32@6.13.0`,
+  `framework-espidf@3.50503.0` = **ESP-IDF v5.5.3** (pinned in platformio.ini)
 - Board: Seeed Studio XIAO ESP32S3 Sense (8 MB flash, 8 MB octal PSRAM,
-  OV2640 on the Sense expansion board, U.FL external antenna)
-- Language: C for the firmware; C++ only where the Edge Impulse SDK requires it
-  (isolated in the camera_vision component; extern "C" public header)
-- Framework stays ESP-IDF (esp_mesh is required). The Arduino-style settings
-  map to ESP-IDF as follows, all in sdkconfig.defaults / partitions.csv:
-  octal PSRAM (CONFIG_SPIRAM_MODE_OCT, 80 MHz), flash QIO 80 MHz, 8 MB flash
-  size, a custom partitions.csv with one large factory app partition of at
-  least 3 MB and no OTA slots (the "Huge APP" equivalent), NimBLE host from
-  ESP-IDF (NOT NimBLE-Arduino, NOT Bluedroid), NimBLE host task pinned to
-  core 0, camera via the espressif/esp32-camera component (idf_component.yml)
-- Camera pins (XIAO ESP32S3 Sense, mandatory, in config.h only):
-  PWDN -1, RESET -1, XCLK 10, SIOD 40, SIOC 39,
-  Y9 48, Y8 11, Y7 12, Y6 14, Y5 16, Y4 18, Y3 17, Y2 15,
-  VSYNC 38, HREF 47, PCLK 13. No other component may use these GPIOs.
-- Edge Impulse model: FOMO INT8, 96x96 grayscale input, exported as the
-  C++ library (ESP-IDF compatible, with ESP-NN optimizations). The model
-  header name and project name are placeholders in ONE file
-  (vision_model.h) so swapping models touches nothing else.
-- Same firmware on every node; no per-board configuration. Nodes without a
-  given sensor attached must work unchanged.
+  U.FL antenna). Camera module: **OV3660** on the current boards (the
+  firmware also works with the OV2640 the Sense originally shipped with)
+- Framework: ESP-IDF only (esp_mesh is required). NimBLE host from ESP-IDF,
+  not NimBLE-Arduino, not Bluedroid. No Arduino
+- Language: C. C++ only in `camera_vision/vision_infer.cpp` (esp-dl
+  wrapper) behind an `extern "C"` header
+- Same firmware on every node; no per-board configuration. A node without a
+  camera, a DHT11 or PSRAM still works and simply omits those values
+- Credentials: `components/app_config/include/secrets.h` (git-ignored; copy
+  from `secrets.example.h`): router SSID/password/channel, mesh ID, mesh AP
+  password
+- Key build settings (`sdkconfig.defaults`; after editing it, delete the
+  generated `sdkconfig.seeed_xiao_esp32s3`):
+  - CPU 240 MHz, flash QIO 80 MHz 8 MB, octal PSRAM 80 MHz
+  - `partitions.csv`: nvs, phy_init, one 7 MB factory app (code + embedded
+    model, about 5.5 MB used), no OTA
+  - default cache sizes (16 KB I / 32 KB D) with 64-byte data cache lines.
+    Larger caches cost ~48 KB internal RAM and made BLE init fail
+  - task watchdog 10 s (one inference keeps both cores busy for seconds)
+  - Wi-Fi, lwIP, esp_timer, NimBLE host pinned to core 0; camera driver
+    task on core 1
+  - YOLO11n 640 model selected and embedded in flash rodata
+    (`CONFIG_FLASH_COCO_DETECT_YOLO11N_S8_V1`, `..._MODEL_IN_FLASH_RODATA`)
+- Components from the registry (`idf_component.yml` in camera_vision):
+  `espressif/esp32-camera ~2.2.0`, `espressif/coco_detect ~0.4.3` (pulls
+  `espressif/esp-dl`)
+- `tools/pio_espdl_model.py` (PlatformIO extra script) does two things
+  PlatformIO's ESP-IDF builder skips: packs the YOLO model into
+  `coco_detect.espdl.S`, and links esp-dl's prebuilt `libfbs_model.a`
+- Build quirks: after adding a file to `components/sensor_drivers/` run
+  `pio run -t clean` once (the source glob runs only at configure time).
+  On Windows, nothing may hold a folder inside `managed_components/` open
+  during a build (`WinError 145`), or esp-dl ends up half-deleted; then
+  delete that folder and do a clean build
+- Upload: `pio run -t upload -t monitor` (writes about 5.5 MB)
 
-## Functional requirements (numbered, so they can be referenced later)
+## Pins
 
-R1. Mesh: ESP-WIFI-MESH (esp_mesh), self-organizing, any node may become root.
-    Root connects to router <2.4 GHz, WPA2-PSK>. Mesh ID, channel, max layers,
-    max connections and passwords live in config.h.
-R2. BLE: NimBLE, observer role only, passive scan, scan window <50 ms> on a
-    <100 ms> interval (about 50% duty, both in config.h), duplicates NOT
-    filtered so last-seen times refresh. An advertisement counts only if its
-    RSSI is above <-72 dBm> (config.h); weaker ones are ignored entirely.
-    Count = distinct addresses with a qualifying advertisement within the last
-    <20> seconds (rolling TTL, not a cumulative count). This reduces, but does
-    not remove, inflation from smartphone address randomization.
-    Fixed-size table of <size></size> entries; behavior when full: evict oldest.
-    Addresses are kept in RAM only.
-R3. Node ID: derived from the factory MAC, format "node-XXXXXX" (last 3 bytes).
-R4. Reporting: every <3> seconds each node sends one report toward the root
-    (gateway marks a room stale after 15 s of silence; recommended rate is
-    2 to 5 s). Add a small random jitter so nodes do not transmit in lockstep.
-R5. Uplink (CHANGED): the root forwards reports to the Room Gateway as
-    gateway room objects (contract B) over UDP to <gateway-ip></gateway>:5005.
-    - Root converts mesh payloads to contract B in the uplink component only.
-    - Root batches several rooms into one JSON array per datagram, flushed
-      every <UPLINK_BATCH_MS> or when the datagram would exceed
-      <1200> bytes (hard limit: stay under 1400, gateway reads max 1472).
-    - Uplink starts when a node becomes root and stops cleanly when it stops
-      being root (close socket, free buffers).
-    - The root's own report goes through the same path as forwarded ones.
-    - Gateway fallback IP: 192.168.0.102 (the gateway's address on the
-      192.168.0.0/24 network); the router is assumed to be in the same subnet.
-    - Transport stays swappable behind the uplink API (HTTP POST /api/room
-      is the documented alternative, not built now).
-R6. Failed sends (no parent, no route, queue full, UDP sendto error) are
-    normal: log at low severity, never crash or block.
-R7. Sensors: the firmware supports pluggable sensor sources through one common
-    interface (name, init, read -> named values, own sample interval).
-    Each sensor is enabled or disabled in config. Initial sensor set:
-    none yet.
-R8. Reports include the latest value of every enabled, healthy sensor under a
-    "sensors" object (contract A). A failed, missing or stale sensor is
-    omitted from the report. Never send a fake value (no 0 or -999 as
-    "no reading").
-R9. (NEW) Gateway address: the root learns the gateway IP from the gateway's
-    UDP discovery beacon on port 5006 (match "service":"room-gateway", use
-    the "ip" field, not the packet source). If no beacon is heard within
-    <GW_DISCOVERY_TIMEOUT_S>, use the fallback IP from config.h
-    (default 192.168.0.102). Re-resolve
-    if the beacon IP changes or after <N></n> consecutive missing replies.
-    No mDNS.
-R10. (NEW) Offline children: the root tracks the last report time of each
-    child node (fixed table, <=32 entries, matching the gateway room limit).
-    When a child is silent for <CHILD_OFFLINE_S> (shorter than the gateway's
-    15 s stale timeout is NOT required; default 10 s), the root sends
-    {"room_id":<id></id>,"online":false} once, and sends normal reports again
-    when the child returns.
-R11. (NEW) Gateway replies: the root reads the gateway's JSON reply datagram
-    without blocking (non-blocking socket or short timeout on the uplink
-    task). Replies are informational: log {"ok":false,...} at low severity,
-    count missing replies for diagnostics (see R9), never wait for them.
+- Camera (fixed by the Sense board, defined only in config.h, no other use):
+  PWDN -1, RESET -1, XCLK 10, SIOD 40, SIOC 39, Y9 48, Y8 11, Y7 12, Y6 14,
+  Y5 16, Y4 18, Y3 17, Y2 15, VSYNC 38, HREF 47, PCLK 13
+- DHT11 data: D10 = GPIO9, 4.7-10 kOhm pull-up to 3V3. GPIO9 is also the
+  Sense SD-slot MOSI: the SD slot stays empty. A compile-time check rejects
+  any sensor pin that collides with a camera pin
 
-R12. (v5) Vision capture (core 1): esp_camera, OV2640 at VGA 640x480 RGB565,
-    one frame buffer in PSRAM. One picture every <9> s (start to start,
-    VISION_CAPTURE_PERIOD_MS; the requested range is 8-10 s). The frame
-    buffered since the last cycle is discarded so each picture is fresh.
-    Auto exposure, gain and white balance stay on (room light changes over a
-    day); locking them after a <3> s boot warm-up is a config switch.
-R13. (v5) Vision inference: esp-dl YOLO11n, COCO, 640x640 INT8
-    (espressif/coco_detect, weights in flash, activations in PSRAM),
-    letterboxed from the 640x480 frame. Count = number of "person" boxes
-    (COCO class 0) with score >= <0.5> (config.h). Measure and log the
-    inference time per picture. The model choice lives in vision_model.h
-    and sdkconfig.defaults only.
-R14. (v5) Dual-core inference: esp-dl's multi-core runtime splits conv layers
-    between a worker on each core. The workers take the caller's priority,
-    so the vision task runs at the LOWEST application priority (1): the
-    core-0 worker only uses time that Wi-Fi, mesh, NimBLE, uplink, report and
-    sensor tasks leave idle. BLE and mesh latency must not depend on vision.
-R15. (v5, replaces line crossing) occupancy = persons in the latest picture.
-    No tracker, no entries/exits: at 0.1 pictures per second nobody can be
-    followed across frames.
-R16. Shared state: vision publishes {occupancy, inference_ms, frames, age_ms,
-    healthy} through a snapshot API protected by a spinlock; readers on core 0
-    never block the camera task for more than a few microseconds and never
-    hold the lock across slow calls.
-R17. Vision health: if the camera or the model fails to init (including too
-    little free PSRAM, checked BEFORE loading because esp-dl aborts on a failed
-    allocation), or no picture was analysed successfully within the last
-    <3> capture periods, vision is marked unhealthy and its data is omitted
-    from reports (same rule as sensors: no fake zeros). One failed picture
-    keeps the previous count. The node keeps working (BLE and mesh) without
-    vision. A Sense board without a camera, or with VISION_ENABLED off, must
-    behave the same way.
+## Functional requirements
 
-## Frozen contracts (do not change without asking)
+Status: [done] built and running on hardware, [built] built but not yet
+confirmed on hardware, [todo] not built yet.
 
-### Contract A: mesh-internal payload (node -> root), v5: "vision" shrunk (approved)
+R1. [done] Mesh: ESP-WIFI-MESH tree, self-organizing, any node may become
+    root. Root connects to the router (2.4 GHz, WPA2-PSK). Mesh ID, channel,
+    max layers (6), children per node (6) and passwords in config.h /
+    secrets.h. The root calls `esp_mesh_post_toDS_state()` when it gets or
+    loses its IP.
+R2. [done] BLE: NimBLE observer, passive scan, 50 ms window every 100 ms
+    (~50 % duty, config.h), duplicates not filtered so last-seen times
+    refresh. Only advertisements above -72 dBm count. ble_count = distinct
+    addresses seen in the last 20 s (rolling TTL). Fixed table of 256
+    entries, full -> evict oldest. Addresses stay in RAM only.
+R3. [done] Node ID from the factory MAC: "node-XXXXXX" (last 3 bytes,
+    uppercase hex).
+R4. [done] Each node sends one report toward the root every 3 s +/- 300 ms
+    random jitter (gateway marks a room stale after 15 s).
+R5. [done] Uplink (root only, own task): validates each report, batches
+    reports into one JSON array per datagram, flushed after 500 ms or before
+    exceeding 1200 bytes (hard limit 1400; the gateway reads max 1472),
+    sends over UDP to 192.168.0.102:5005. Starts when the node is root AND
+    has an IP; stops cleanly (socket closed, batch and queue dropped) when
+    either goes away. The root's own report takes the same path. Transport
+    is swappable behind the uplink API.
+R6. [done] Failed sends (no parent, no route, queue full, sendto error) are
+    normal: logged at low severity, never crash or block.
+R7. [done] Sensors: one interface (name, init, read -> named values, own
+    sample interval), enabled per sensor in config.h. Reads run on their own
+    task. Current set: DHT11 (temp_c, hum_pct). A fake constant sensor
+    exists for tests (SENSOR_FAKE_ENABLED, off; it also reports temp_c, so a
+    compile-time check forbids both at once).
+R8. [done] Reports carry the latest value of every enabled, healthy,
+    non-stale sensor under "sensors". Failed (3 reads in a row), missing or
+    stale (older than 3 intervals) sensors are omitted. Never a fake value.
+R9. [todo] Gateway discovery: learn the gateway IP from its UDP beacon on
+    port 5006 (match "service":"room-gateway", use the "ip" field, not the
+    packet source); fall back to 192.168.0.102 if no beacon in
+    GW_DISCOVERY_TIMEOUT_S; re-resolve when the beacon IP changes or after
+    N consecutive missing replies. No mDNS. Today the fallback IP is used
+    always.
+R10. [todo] Offline children: the root tracks each child's last report
+    (fixed table, <= 32 entries). A child silent for 10 s gets one
+    {"id":"node-XXXXXX","online":false}; normal reports resume when it
+    returns. Not built: today a silent child goes stale at the gateway after
+    15 s on its own.
+R11. [done] Gateway replies are read without blocking (non-blocking socket).
+    {"ok":false,...} is logged at low severity; missing replies are counted
+    for diagnostics; nothing waits for a reply.
+R12. [done] Vision capture (core 1): esp32-camera, VGA 640x480 RGB565
+    (big-endian), one frame buffer in PSRAM, camera DMA straight into PSRAM
+    (PSRAM DMA mode). One picture every 9 s start to start (8-10 s
+    requested). The frame queued since the last cycle is discarded, so each
+    picture is fresh. Auto exposure/gain/white balance stay on (room light
+    changes over a day); locking after the 3 s boot warm-up is a config
+    switch.
+R13. [done] Vision inference: esp-dl YOLO11n COCO 640x640 INT8
+    (espressif/coco_detect), letterboxed from 640x480. people_count = number
+    of "person" boxes (COCO class 0) with score >= 0.5. Inference time is
+    measured and logged per picture. Model choice lives only in
+    vision_model.h + sdkconfig.defaults.
+R14. [done] Dual-core inference: esp-dl's multi-core runtime splits conv
+    layers between worker tasks on core 0 and core 1. The workers take the
+    caller's priority, so the vision task runs at priority 1, the lowest
+    application priority: the core-0 worker only uses time that Wi-Fi, mesh,
+    NimBLE, uplink, report and sensor tasks leave idle.
+R15. [done] Occupancy = persons in the latest picture. No tracking, no
+    entries/exits (at 0.1 pictures per second nobody can be followed).
+R16. [done] Shared state: vision publishes {occupancy, inference_ms, frames,
+    age_ms, state, state_ms, detail, healthy} through a snapshot behind a
+    spinlock; readers never hold it for more than a few microseconds.
+R17. [done] Vision health: vision is unhealthy, and people_count is omitted
+    from reports, when: the camera or PSRAM is missing, the model cannot
+    load (not enough PSRAM, or less than 40 KB internal RAM left after
+    loading, in which case the model is unloaded again), or no picture was
+    analysed successfully in the last 3 periods (27 s). One failed picture
+    keeps the previous count. BLE, sensors and mesh keep working regardless.
 
-One JSON object per message:
-  {"v":1,"id":"node-A1B2C3","ble_count":17,
-   "vision":{"occupancy":4},
-   "sensors":{"temp_c":21.4,"hum_pct":40}}
+## Report format (frozen: do not change without asking)
 
-- "vision" is an optional key (v stays 1; receivers ignore unknown keys).
-  It is omitted when vision is disabled or unhealthy (R17). v5: it carries
-  only "occupancy" (integer, persons in the latest picture). "entries" and
-  "exits" were removed with the user's approval (2026-12-05) because a
-  picture every 9 s cannot count line crossings; the root ignores them if
-  an old node still sends them. Worst case without sensors is about 80 bytes.
-- "id" and "ble_count" are mandatory; "v" and "sensors" are always present
-  ("sensors" may be an empty object)
-- sensor keys include their unit (temp_c, hum_pct, pressure_hpa, ...)
-- keys are never renamed or removed once released; to change one, add a new key
-- max payload size: <256> bytes, enforced in one place; if exceeded, drop
-  sensor entries first (never ble_count, vision or id) and log it
-- the receiver must ignore unknown keys
+One format on both hops, node -> root and root -> gateway. It is the Room
+Gateway's room object. The root sends a JSON array of these per datagram.
 
-### Contract B: root -> Room Gateway (NEW, defined by the gateway API)
+```
+{"v":1,"id":"node-11EE94","people_count":4,"ble_count":9,
+ "sensors":{"temp_c":21.4,"hum_pct":40},"floor":1,
+ "room_name":"node-11EE94","online":true}
+```
 
-UDP datagram to <gateway-ip></gateway>:5005, UTF-8 JSON, one room object or an array of
-room objects:
-  [{"room_id":10597059,"room_name":"node-A1B2C3","people_count":17,
-    "online":true,"temp_c":21.4}, ...]
-Mapping from contract A (done only in the uplink component):
+Gateway key table (from the user, 2026-12-05):
 
-- room_id      = integer value of the 3 MAC bytes in "id" (0..16777215,
-  within the gateway range 0..2147483647). Decided: each
-  node is one room, MAC-derived (NVS override is only an
-  extension point)
-- room_name    = "id" string (<=32 bytes, no quotes, backslashes or control
-  characters; escape or reject)
-- people_count = per PEOPLE_COUNT_SOURCE in config.h (default AUTO):
-  AUTO   = vision occupancy when vision is healthy,
-  otherwise ble_count
-  VISION = occupancy only; omit people_count if unhealthy
-  BLE    = ble_count always
-  (gateway clamps to 0..65535)
-- ble_devices  = ble_count, always sent as an extra key (ignored by the
-  gateway today, useful on the phone later)
-- vision_entries, vision_exits = no longer sent (v5). The names stay
-  reserved so no sensor can reuse them
-- online       = true for live reports; false only per R10
-- hazard       = OMITTED unless a hazard source exists (see Extension
-  points). The gateway keeps the previous hazard when the
-  field is omitted. Never send "NONE" as a default
-  "no reading": "NONE" actively clears an alarm.
-- sensors      = flattened to top-level keys with unit suffix (temp_c,
-  hum_pct, ...). The gateway ignores unknown keys. Do NOT
-  nest them in a "sensors" object (decided: flat).
-- sensor keys must never collide with gateway keys (room_id, id, room_name,
-  name, people_count, people, hazard, online, rooms), and must not reuse
-  ble_devices, vision_entries or vision_exits
-  Gateway facts to design around (from the API guide):
-- gateway table: 32 rooms; a full table replaces the longest-stale room
-- stale after 15 s without any report; "online":false marks stale at once
-- a stale room keeps its last hazard; only "hazard":"NONE" clears it
-- UDP replies go back to the sender's source port
-- the gateway has no authentication; payload is plain text on the LAN
+| Key | Type | Req. | Aliases | Range / format | Gateway behaviour |
+|---|---|---|---|---|---|
+| id | string or int | yes | room_id, node_id | <= 24 printable chars, no spaces/quotes | "node-" + 1-7 hex digits -> room_id = that hex value; a number is used as is; other strings are hashed |
+| v | int | no | | | schema version, ignored |
+| people_count | int | no | people | 0-65535, clamped | the camera count; what the API reports as people_count |
+| ble_count | int | no | | 0-65535, clamped | used as the people count only if this node has NEVER sent people_count |
+| sensors.temp_c | number | no | temp_c (top level) | -100 to 200 °C | stored as room temperature; out of range ignored |
+| sensors.* (other) | any | no | | | ignored |
+| floor | int | no | | -10 to 99 | initial floor only, until assigned in the app/dashboard; creates the floor if one of 6 slots is free |
+| hazard | string or null | no | | <= 15 chars | upper-cased, space/- -> _. "NONE", "OK", "CLEAR", "SAFE", "", null, false = no hazard. Any active hazard: room BLOCKED, building CRITICAL_<HAZARD> |
+| room_name | string | no | name | <= 32 bytes UTF-8 | initial display name only, until renamed in the app/dashboard |
+| online | bool | no | | | false marks the room stale at once; omitted = true |
+| any other key | any | no | | | ignored |
+
+Firmware rules for this format:
+
+- Node (telemetry): `v`, `id`, `ble_count`, `sensors` (possibly `{}`),
+  `room_name` (= node ID), `online:true` always; `people_count` only while
+  vision is healthy (PEOPLE_COUNT_SOURCE_VISION, default) or always = ble_count
+  (PEOPLE_COUNT_SOURCE_BLE, for camera-less deployments); `floor` =
+  REPORT_FLOOR (1) when REPORT_FLOOR_ENABLED
+- Never a BLE guess or a fake 0 in people_count under VISION: sending one
+  would switch off the gateway's own BLE fallback for that node
+- `hazard` is never generated: "NONE" clears alarms, so a default value
+  would cancel a real fire alarm within one report. The root passes it
+  through only if a future hazard source puts it in a node report
+- Sensor keys carry their unit (temp_c, hum_pct, pressure_hpa, ...), stay
+  nested under "sensors", match [A-Za-z0-9_]{1,32}, and are never renamed
+  once released (add a new key instead)
+- Max node report: 256 bytes, enforced only in telemetry; if exceeded,
+  sensor values are dropped first, never the other keys
+- Root (uplink): requires a valid `id` ("node-" + exactly 6 hex digits) and
+  `ble_count`, clamps counts, re-emits only the keys above (floor, hazard,
+  room_name only if valid, sensors only numeric with valid keys), defaults
+  online to true, drops sensors first if one room exceeds 384 bytes
+- Receivers ignore unknown keys
+
+Gateway facts to design around: 32-room table (a full table replaces the
+longest-stale room); stale after 15 s without a report; a stale room keeps
+its last hazard; UDP replies go to the sender's source port; no
+authentication on ingest.
 
 ## Non-goals (do NOT build these)
 
 - No BLE address storage or transmission beyond RAM; counts only
+- No images, frames, crops or embeddings stored, logged or transmitted.
+  Only the count (and, at debug log level, box corners and scores) leaves
+  the vision component. No face recognition, no identification
 - No OTA, no provisioning UI, no encryption beyond mesh/Wi-Fi defaults
-- No server or gateway code, no phone app code
+- No server, gateway or phone app code
 - No sensor-specific logic outside its own driver
-- No dynamic sensor discovery or plug-and-play detection (compile-time config only)
-- No HTTP/SSE client, no mDNS client (UDP only, per R5 and R9)
-- No use of DELETE /api/room or any other gateway endpoint except UDP 5005
-  ingest and UDP 5006 discovery
-- No images, frames, crops or embeddings stored, logged or transmitted: only
-  counters leave the vision component. No face recognition, no identification
-- No model training or Edge Impulse project setup (I supply the exported
-  library); no MQTT or HTTP client beyond the gateway uplink (optional hooks
-  are extension points)
+- No dynamic sensor discovery (compile-time config only)
+- No HTTP/SSE/MQTT/mDNS client; only UDP 5005 ingest and UDP 5006 discovery
+  (no DELETE /api/room or any other gateway endpoint)
+- No model training (the stock COCO model is used)
 - No Arduino framework, no Bluedroid, no NimBLE-Arduino
 
-## Architecture constraints
+## Architecture
 
-- Components, each with a .h API and no cross-includes of internals:
-  mesh_net, ble_scanner, sensor_registry, sensor drivers (one per sensor),
-  telemetry, uplink, gateway_discovery, camera_vision, centroid_tracker,
-  and config.h for all tunables
-- camera_vision exposes only: init(), start(), get_snapshot(). It owns the
-  camera, the esp-dl call (vision_infer.cpp, the only C++) and vision_model.h.
-  centroid_tracker (v5: unused by camera_vision, kept with its host test
-  for a possible doorway mode) has no ESP-IDF, camera or EI includes and
-  exposes only: init(), update(centroids, n), get_counts()
-- Core split (v5): core 1 = vision task (capture, preprocessing, inference)
-  and the camera driver. Core 0 = Wi-Fi/mesh, NimBLE host, sensor task,
-  telemetry, uplink, discovery, diagnostics, plus esp-dl's core-0 inference
-  worker at the lowest priority (R14). Pinning is set in one place with the
-  stack sizes and priorities
-- No blocking delay() and no busy-wait loops in any task: use vTaskDelay,
-  queues, notifications and timers. The camera task yields every frame
-  (small vTaskDelay) so the idle task and watchdog run and the enclosure
-  does not overheat
-- Memory safety: on boot check PSRAM is present and initialized (log size
-  and free; abort cleanly with a clear log line if missing and vision is
-  enabled). Frame buffers and large arrays use heap_caps_malloc with
-  MALLOC_CAP_SPIRAM (ps_malloc equivalent) with NULL checks. DMA and Wi-Fi
-  buffers stay in internal RAM. State the EI tensor arena and classifier
-  memory placement and total PSRAM/internal budgets at Stage 2b
-- Serial JSON telemetry: one line per second with {entries, exits, occupancy,
-  ble_count, fps, inference_ms, heap}, written from a low-priority logging
-  task through a non-blocking path (a full or absent USB-CDC host must never
-  stall any task)
-- ble_scanner exposes only: init(), start(), get_count()
-- sensor interface: name, init(), read() -> named values, sample interval
-- sensor_registry exposes only: register(), sample_all(), get_latest()
-- telemetry exposes only: build_report(buf, len) -> bytes written. It builds
-  the "sensors" object solely from the registry, never from driver headers.
-  It knows nothing about the gateway format.
-- uplink owns contract B: parse contract A, map, batch, send, read replies.
-  It never includes driver headers or registry internals; it flattens sensors
-  generically from the parsed JSON.
-- gateway_discovery exposes only: init(), get_ip(), notify_failure()
-- Adding a sensor must require exactly: one new driver file, one registry
-  entry, one config switch, and nothing else (uplink flattening is generic)
-- Sensor reads run on their own task and never block the mesh or BLE tasks.
-  Each sensor has its own sample interval; reports carry the latest value.
-- If sensors share a bus (e.g. I2C), one component owns the bus. Pins live in config.
-- Analog sensors use ADC1 only (ADC2 is unusable while Wi-Fi is on)
+Components (each with a .h API, no cross-includes of internals):
+
+| Component | API | Role |
+|---|---|---|
+| app_config | config.h, secrets.h | all tunables, pins, task table, compile-time checks |
+| mesh_net | init, start, send_to_root, is_root, node_id, get_status | Wi-Fi + mesh, root tracking, callbacks on_root_rx / on_root_changed / on_root_ip; knows nothing about payloads |
+| ble_scanner | init, start, get_count | NimBLE passive observer, address table |
+| sensor_registry | register, sample_all, get_latest | holds drivers, health, latest values; slow sensors never block get_latest |
+| sensor_drivers | one .c per sensor (sensor_dht11.c, sensor_fake.c) | implement sensor_driver_t |
+| telemetry | build_report(buf, len) | builds the node report (format above) from mesh_net, ble_scanner, registry, camera_vision |
+| uplink | init, set_active, submit | root only: validate, batch, UDP send, read replies |
+| camera_vision | init, start, get_snapshot, state_name | camera + esp-dl YOLO11n (vision_infer.cpp, vision_model.h) |
+| centroid_tracker | init, update, get_counts | pure logic, host-tested; UNUSED since v5, kept for a possible doorway mode |
+| gateway_discovery | init, get_ip, notify_failure | [todo] R9 |
+| src/main.c, sensor_table.c | | wiring, report task, sensor task, serial JSON task; the sensor registry table |
+
+Rules:
+
+- Adding a sensor = one driver file, one entry in `src/sensor_table.c`, one
+  `SENSOR_<NAME>_ENABLED` switch in config.h, nothing else. Pins in config.h.
+  Sensors sharing a bus: one component owns the bus. Analog: ADC1 only
+- Timing-critical sensor protocols use a peripheral (the DHT11 uses RMT RX),
+  never a busy-wait or disabled interrupts
+- No blocking delay() and no busy-wait anywhere: vTaskDelay, queues,
+  notifications, timers. ESP_ERROR_CHECK only during init
 - All tunables in config.h or Kconfig; no magic numbers in logic
-- Tasks, queues and mutexes: document stack sizes and priorities in one place
-- Uplink runs on its own task; slow or failed UDP never stalls mesh receive
-- Log periodically: vision state (fps, inference_ms, tracks, entries, exits,
-  occupancy, healthy), PSRAM free and minimum free, free heap, minimum free heap, stack high-water marks, mesh
-  state (layer, root or not, parent RSSI, send failures), per-sensor health,
-  gateway state (resolved IP and source: beacon or fallback, last reply ok,
-  missing replies, datagrams sent, children tracked and offline)
+- Tasks, stacks, priorities, cores, mutexes and queues are documented in
+  ONE place: the task table in config.h. Summary:
 
-## Known risks to design around
+| Task | Core | Prio | Notes |
+|---|---|---|---|
+| Wi-Fi, lwIP, esp_timer, NimBLE host | 0 | IDF | system |
+| mesh_rx | 0 | 5 | blocks in esp_mesh_recv |
+| uplink | 0 | 4 | root only |
+| report | 0 | 3 | every 3 s |
+| sensors | 0 | 2 | sample_all every 100 ms tick |
+| serial_json | 0 | 1 | only task allowed to wait on the USB console |
+| vision | 1 | 1 | model load, capture, inference; stack 12 KB in PSRAM |
+| dl_mc0 / dl_mc1 | 0 / 1 | = vision (1) | esp-dl dual-core workers |
+| cam_task | 1 | driver | esp32-camera |
 
-- Wi-Fi/BLE radio coexistence: scan duty cycle must be configurable
-- Root changes at runtime (socket, discovery state and child table must be
-  rebuilt on a new root; the previous root's state is dropped)
-- sdkconfig.defaults vs. stale generated sdkconfig
-- esp_mesh_post_toDS_state() must be called when the root has an IP
-- Long-uptime heap fragmentation
-- Slow or failing sensors must not stall reporting
-- Payload growth as sensors are added (per-room size inside the 1200-byte
-  datagram budget; gateway reads max 1472 bytes)
-- Gateway IP changes (DHCP) or fallback 192.168.1.200 on a different subnet
-  than the router: UDP gives no connection error, so rely on replies (R11)
-- Gateway room table limit of 32: more than 32 nodes will evict rooms
-- Hazard latching: sending "NONE" by mistake clears a real alarm; omit
-  hazard unless it is known
-- BLE count is addresses seen, not people: random/rotating addresses
-  inflate it. The gateway will display it as people_count; label it as an
-  estimate in docs
-- A mesh root that is silent for >15 s turns every room stale at the gateway
-  (building_status DEGRADED); root changeover must resume reporting quickly
-- No authentication on gateway ingest: anyone on the LAN can inject reports
-- Memory and CPU pressure: camera DMA, PSRAM traffic, FOMO inference, Wi-Fi
-  mesh and BLE scan on one chip. Budget internal RAM first (mesh root plus
-  NimBLE plus camera), expect Wi-Fi/BLE coexistence to drop some adverts
-- Thermal throttling in a small enclosure: configurable FPS, task yields
-- Lighting changes: AEC/AWB/AGC lock; a re-lock command is an extension point
-- Occupancy drift: entries minus exits accumulates counting errors, resets
-  to 0 at boot, and a reboot mid-day loses the real count
-- Overhead FOMO accuracy depends entirely on the training data (camera
-  height, lighting, hats, groups walking side by side); state the model's
-  assumptions in the log at boot
-- One doorway per node, one node per room: a room with two doorways shows
-  up as two rooms on the gateway
-- Camera pins are fixed to the board; no other component may claim them
+- The vision priority must stay the lowest (compile-time check), because
+  esp-dl's core-0 worker inherits it
+
+### Memory rules (internal RAM is the bottleneck)
+
+Measured on hardware (before the PSRAM DMA and PSRAM-stack fixes): after
+mesh + NimBLE + camera + tasks ~78 KB internal RAM was free, and loading
+YOLO11n took ~41 KB more, because esp-dl allocates its layers with
+`heap_caps_malloc(MALLOC_CAP_DEFAULT)`, which tries internal RAM first. The
+two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
+
+- Boot order: camera init first (its DMA wants internal RAM before Wi-Fi),
+  then mesh + BLE, and only then the vision task loads the model. Loading
+  in parallel with Wi-Fi/BLE init made the BLE controller fail
+- Camera in PSRAM DMA mode: no 30 KB internal bounce buffer
+- Vision task stack in PSRAM (allowed: that task never writes flash)
+- `operator new` in vision_infer.cpp: C++ allocations made BY the vision
+  task prefer PSRAM; every other task keeps normal malloc behaviour
+- PSRAM is checked BEFORE loading (model arena ~6 MB + 512 KB reserve),
+  because esp-dl aborts on a failed allocation
+- After loading, at least 40 KB internal RAM must remain
+  (VISION_MIN_INTERNAL_FREE), otherwise the model is unloaded and vision
+  stays off
+- Frame buffer, model activations, large arrays: PSRAM. Model weights stay
+  in flash (not copied). Wi-Fi buffers and DMA descriptors: internal
+- Caches stay at default size (see Environment)
+
+### Diagnostics
+
+- Serial JSON, one line per second from the lowest-priority task:
+  healthy `{"occupancy":N,"ble_count":B,"inference_ms":T,"vision_age_ms":A,"frames":F,"heap":H}`;
+  unhealthy `{"vision":"unhealthy","vision_state":S,"state_ms":M,"vision_detail":"...","ble_count":B,"heap":H}`
+- vision_state: disabled, no_psram, camera_failed, wait_start,
+  loading_model, model_failed (detail says why), warming_up, capturing,
+  inferring, idle. A state whose state_ms keeps growing is stuck
+- Log lines: `vision: people=N infer=Tms frame#F ok=1` per picture; memory
+  budget at boot, after model load and after the first inference;
+  `main: internal RAM after mesh + BLE init`; every 30 s heap/PSRAM free
+  and minimum, mesh layer/root/IP/parent RSSI/send counts, task stack
+  high-water marks; uplink every 10 s: datagrams sent, send errors, replies
+  ok/err/missing, dropped, bad reports
+
+## Known risks
+
+- Internal RAM headroom is small (see Memory rules); every new feature on
+  core 0 must report its internal RAM cost
+- PSRAM bus contention: inference streams PSRAM on both cores, which can
+  slow flash/PSRAM access for Wi-Fi/BLE code even at lowest priority.
+  Compare report timing and ble_count with VISION_ENABLED 0 when in doubt
+- Inference time on hardware not yet recorded in this spec; must stay
+  well under the 9 s period
+- YOLO11n COCO was trained on eye-level photos: mount the camera high on a
+  wall facing the room, not straight down. Far, small, partly hidden people
+  are missed; pictures/posters of people can be counted
+- people_count is a snapshot up to ~9 s + inference time old
+- Gateway keeps the last people_count of a node whose camera fails (it does
+  not fall back to ble_count once people_count was ever sent)
+- BLE count is addresses, not people (address rotation inflates it)
+- Wi-Fi/BLE coexistence drops some advertisements; scan duty is configurable
+- Root changeover: uplink state is rebuilt on the new root; a root silent
+  for >15 s turns every room stale at the gateway
+- Gateway IP is fixed until R9 exists; UDP gives no connection error, so
+  only missing replies reveal a wrong IP
+- More than 32 nodes evicts rooms at the gateway (out of scope)
+- Hazard latching: a "NONE" sent by mistake clears a real alarm
+- No authentication on gateway ingest
+- sdkconfig.defaults vs. a stale generated sdkconfig
+- Thermal: inference loads both cores for seconds every 9 s in a small
+  enclosure; the period is configurable
+- Long-uptime heap fragmentation (watch minimum free heap in the 30 s log)
 
 ## Extension points (design for, don't implement)
 
-- New sensor types (humidity, pressure, light, battery voltage, ...)
-- Hazard sources (smoke, gas, flood): a sensor value of string type mapped to
-  the gateway "hazard" field, repeated every report while active, cleared with
-  an explicit "NONE" only when the sensor is healthy and reads clear. Added
-  to contract A as a new optional key, not a rename.
-- Per-sensor sample intervals and calibration offsets in config or NVS
-- Send immediately on large change or hazard change, not only on the interval
-- Additional payload fields (versioned), e.g. uptime, seq, RSSI histogram
-- Swappable uplink transport (HTTP POST /api/room instead of UDP)
-- Per-node room_id and room_name override via NVS
-- Optional fixed-root mode
-- Optional use of the gateway "DISCOVER" request at boot
-- Persist occupancy across reboots (NVS with wear limits), manual reset
-- Two cameras or two lines per doorway (direction confidence)
-- Runtime calibration of line Y, match distance, RSSI cutoff (NVS)
-- MQTT or HTTP hooks for the serial JSON telemetry
-- Re-lock AEC/AWB/AGC on command or on a schedule
+- New sensor types (pressure, light, battery voltage, ...)
+- Hazard sources (smoke, gas, flood): a string value mapped to "hazard",
+  repeated every report while active, cleared with "NONE" only while the
+  sensor is healthy and reads clear
+- R9 gateway discovery and R10 offline children (planned, see todo)
+- YOLO11n 320 model (~4x faster, sees fewer small people): sdkconfig switch
+  + vision_model.h
+- Doorway mode with centroid_tracker (needs a fast model and frame rate)
+- Per-node room_name / floor / room_id override via NVS
+- Send immediately on a large change or hazard change
+- Extra report fields (uptime, seq) as new keys
+- Swappable uplink transport (HTTP POST /api/room)
+- Optional fixed-root mode; gateway "DISCOVER" request at boot
+- Runtime calibration via NVS (confidence, RSSI cutoff, period)
+- Re-lock AEC/AWB/AGC on command or schedule
 
 ## Code style
 
-- <naming, comment density, error-handling style, e.g. esp_err_t returns with
-  ESP_ERROR_CHECK only in init, never in runtime paths>
+- C11, snake_case with component prefix (`ble_scanner_get_count`), light
+  comments that explain why
+- esp_err_t returns; ESP_ERROR_CHECK only in init, never in runtime paths
+- No dynamic allocation in hot paths where a fixed table works; NULL checks
+  on every allocation
+- Host-testable pure logic stays free of ESP-IDF includes
 
 ## Decisions (keep updated; reasons survive here)
 
-- ble_count stays a top-level field in contract A to preserve the original
-  contract
-- Contract A stays unchanged inside the mesh; translation to the gateway
-  format happens only in the root's uplink component, so a gateway change
-  touches one component
-- Transport to server: UDP (was TCP). Counts are overwritten by the next
-  report every 3 s; the gateway recommends UDP for a mesh root forwarding
-  many children; hazards are repeated each report so a lost datagram heals
-- Sensors flattened to top-level keys in contract B (the gateway ignores
-  unknown keys; a nested "sensors" object could be parsed as an extra object
-  without room_id)
-- hazard omitted by default (see Known risks)
-- Each node is one room; room_id = MAC-derived integer, room_name = node ID.
-  NVS override stays an extension point
-- people_count source: AUTO (v4). Healthy vision occupancy wins, ble_count is
-  the fallback for nodes without a working camera. ble_count is an estimate
-  of addresses seen, not exact people, and is always sent separately as
-  ble_devices
-- Vision is a new optional top-level key "vision" in contract A, not a
-  sensor-registry entry, because the counters are cumulative integers with
-  their own task, core and health rules
-- Vision counts (v5): persons visible in one room picture every 9 s,
-  YOLO11n COCO via esp-dl, no images leave the chip. Replaces FOMO
-  line-crossing counts (user: "YOLO11n fits my use case, the camera sees a
-  whole room")
-- Model 640x640 rather than 320x320: whole-room view means small people;
-  ~4 s single-core inference fits the 9 s period. The 320 model is a
-  sdkconfig switch if inference time or PSRAM becomes a problem
-- Model embedded in the app image (factory partition 7 MB), packed by
-  tools/pio_espdl_model.py because PlatformIO does not run esp-dl's CMake
-  custom commands; one upload flashes code + model
-- Framework stays ESP-IDF; Arduino-oriented settings are translated, see
-  Environment
-- Sensor values go to the gateway as flat top-level keys (decided)
-- Gateway at 192.168.0.102 is both the expected address and the config.h
-  fallback; the beacon on UDP 5006 still takes priority if it reports a
-  different IP
-- Up to 32 nodes (gateway room limit); more than that is out of scope
-- No sensor in this phase: ship with an empty sensor registry; the fake sensor
-  in Stage 3b only proves the mechanism and is removed or disabled by a
-  config switch afterwards
-- Stage 3c first sensor: DHT11 on XIAO D10 (GPIO9), keys temp_c and hum_pct,
-  2 s interval, read via RMT RX (no busy-wait, interrupts stay on). The fake
-  sensor is disabled (it also reports temp_c). GPIO9 is the Sense SD-slot MOSI:
-  the SD slot stays unused
-- Defaults accepted unless I say otherwise: report interval 3 s, BLE TTL
-  20 s, RSSI cutoff -72 dBm, device table 256 entries, scan 50 ms window on
-  100 ms interval, vision 8 FPS, 8 tracks, min confidence 0.5, 30-frame
-  warm-up, batch window 500 ms, child offline timeout 10 s, code style
-  esp_err_t returns with ESP_ERROR_CHECK only in init, snake_case with
-  component prefix, light comments
+- Framework ESP-IDF (esp_mesh required); Arduino-style settings translated
+  in sdkconfig.defaults / partitions.csv
+- One node = one room; room_id derived by the gateway from "node-XXXXXX";
+  room_name = node ID and floor = REPORT_FLOOR as initial values only
+- Report format = the gateway room object on both hops (v6, user
+  instruction); the root still validates and normalises, so malformed mesh
+  data never reaches the gateway
+- Transport UDP with batching: counts are overwritten every 3 s, a lost
+  datagram heals itself, the gateway recommends UDP for a mesh root
+- Camera = YOLO11n whole-room count (user: "YOLO11n fits my use case, the
+  camera sees a whole room"), one picture every 9 s; replaces FOMO doorway
+  line counting
+- 640 model rather than 320: a room view means small people; the 320 model
+  stays a switch if time or memory get tight
+- people_count = camera only (PEOPLE_COUNT_SOURCE_VISION); the gateway's
+  own fallback to ble_count covers camera-less nodes
+- Dual-core inference at lowest priority: uses both cores without ever
+  delaying mesh or BLE (user: "use both cores fully", "BLE discovery and
+  wifi mesh stays fast")
+- Auto exposure stays on (room lighting changes over a day)
+- hazard never generated (see Report format)
+- Model embedded in the app (7 MB partition) so one upload flashes code and
+  model; packed by tools/pio_espdl_model.py
+- First sensor: DHT11 on D10, read via RMT RX (no busy-wait); fake sensor
+  off
+- Gateway at 192.168.0.102 (fallback until R9 exists)
+- Up to 32 nodes (gateway room limit)
+- Defaults: report 3 s, BLE TTL 20 s, RSSI -72 dBm, table 256, scan
+  50/100 ms, picture period 9 s, min confidence 0.5, warm-up 3 s, batch
+  500 ms, child offline timeout 10 s (for R10)
 
-## Deliverables and process
+## Stages and process
 
-1. First, restate the requirements in your own words, list your assumptions,
-   and ask about anything under "Open questions". Do not write code yet.
-2. Then deliver in stages, stopping after each one for me to test:
-   Stage 1:  platformio.ini, sdkconfig.defaults, CMake layout, bare mesh + hello message
-   Stage 2:  BLE scanner with serial output (RSSI cutoff, TTL, 50/100 ms scan)
-   Stage 2b: camera + Edge Impulse inference only, serial output of centroids,
-   fps, inference_ms and PSRAM/heap budget (no mesh, no tracker)
-   Stage 2c: centroid tracker + line counting + serial JSON telemetry, with
-   core pinning, mutex snapshot and AEC/AWB/AGC lock; includes the
-   calibration notes below
-   Stage 3:  combined, with the telemetry payload over the mesh
-   Stage 3b: sensor_registry with one fake sensor (constant value), proving the
-   payload and the "add a sensor = add one file" rule
-   Stage 3c: first real sensor driver (DEFERRED: skip until I name a sensor;
-   go from Stage 3b straight to Stage 4a)
-   Stage 4a: gateway_discovery on the root (beacon on UDP 5006, fallback IP)
-   Stage 4b: uplink to the gateway: mapping, batching, UDP send, replies
-   (test with the gateway's dashboard and tools/sim_esp_nodes.py
-   running alongside)
-   Stage 4c: offline children (R10) and root changeover behavior
-   Stage 5:  diagnostics and hardening
-3. For every stage state: what to flash, which log lines mean success, and
-   what failure looks like. For stage 4 also state what to see on the
-   gateway (GET /api/status, the dashboard, or the serial log).
+Done: 1 (mesh), 2 (BLE), 3 (combined report over mesh), 3b (sensor registry),
+3c (DHT11), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
+dual-core, memory fixes; user reports "kind of accurate occupancy").
+To do: 4a (gateway_discovery, R9), 4c (offline children R10 and root
+changeover check), 5 (diagnostics and hardening).
 
-## Calibration notes (to be written into the project README at Stage 2c)
+For every change state: what to flash, which log lines mean success, what
+failure looks like, and for gateway work what to see on the gateway
+(GET /api/status, dashboard, or the serial log). Test the uplink with the
+gateway dashboard and tools/sim_esp_nodes.py running alongside.
 
-- Line Y: mount the node overhead, run Stage 2b, walk through the doorway,
-  note the centroid Y range of a person crossing, set LINE_Y mid-range and the
-  hysteresis to about the typical centroid jitter
-- Max match distance: about the farthest a head moves between frames at your
-  FPS (walking speed in px per frame) plus margin; too small splits tracks
-  (double counts), too large merges people (misses)
-- BLE RSSI cutoff: stand at the doorway edge with a phone, read the logged
-  RSSI of a known device at the distance you want counted, set the cutoff a
-  few dB below it; repeat with the phone just outside that distance
+## Calibration notes (also in the README)
 
-## Open questions (ask me, don't guess)
+- Mounting: high on a wall or in a corner, looking across the room
+- VISION_MIN_CONFIDENCE (0.5): stand in the far corners, watch
+  `vision: people=` (debug logging on vision_infer prints boxes and scores);
+  lower it if distant people are missed, raise it if objects are counted
+- VISION_CAPTURE_PERIOD_MS (9000): keep well above the logged `infer=`
+- BLE_RSSI_MIN_DBM (-72): read a known phone's RSSI at the room edge, set the
+  cutoff a few dB below; repeat just outside the room
+- VISION_LOCK_AUTO_CONTROLS: only for rooms with constant lighting
 
-1. PEOPLE_COUNT_SOURCE default: AUTO as written (vision occupancy, BLE
-   fallback)? Or VISION only so the gateway never shows a BLE guess as people?
-2. Which Edge Impulse export will you give me (C++ library for ESP-IDF), and
-   what are the exact project name and model header? (Placeholder for now.)
-3. Is every node a Sense board with a downward camera, or only some? (The
-   firmware handles both; this only decides the testing plan.)
-4. Is one doorway per room correct for your deployment?
+## Open questions (ask, don't guess)
 
-- Still open from v3: router SSID, password and channel (placeholders and a
-  git-ignored header are fine for Stage 1); first sensor model, bus, pins
-  (Stage 3c, deferred)
+1. Does the gateway parse the hex in "node-" IDs case-insensitively? The
+   firmware sends uppercase (node-11EE94); the table's example is lowercase
+2. Measured inference time and internal RAM after the first inference on
+   hardware (record them here under Memory rules)
+3. Is floor 1 right for all nodes, or should floor come from NVS per node?
+4. Which accuracy problems remain in "kind of accurate" (missed far people,
+   false hits, mounting)? That decides between tuning confidence, the 320
+   model, or a custom-trained model
 
-## Changing this spec later
+## Changing this spec
 
-Edit this file and prompt: "SPEC.md changed: see <R-numbers and contract
-changes></r>. Compare it to the current code, list what must change, flag anything
-that breaks the frozen contracts, then implement."
+Edit this file and prompt: "CLAUDE.md changed: see <R-numbers / format
+changes>. Compare it to the current code, list what must change, flag
+anything that breaks the frozen report format, then implement."
 
-## Changelog v1 -> v2
+## History (condensed)
 
-- R4: interval from <N></n> to <3> s (gateway stale timeout is 15 s)
-- R5: TCP newline framing to <IP></ip>:<port></port> replaced by UDP room objects to
-  <gateway-ip></gateway>:5005 with batching; contract B added; contract A unchanged
-- R9, R10, R11 added (discovery, offline children, reply handling)
-- New component: gateway_discovery
-- Non-goals: no HTTP/SSE/mDNS client, no other gateway endpoints
-- Stage 4 split into 4a, 4b, 4c
-- Open questions replaced with gateway-specific ones
-- Contracts check: contract A is not broken. The server contract changed
-  (from TCP newline JSON to gateway UDP room objects), which you requested.
-
-## Changelog v2 -> v3
-
-- Environment: PlatformIO Core 6.2.0; ESP-IDF = latest via PlatformIO, to be
-  resolved, pinned and reported in Stage 1
-- Gateway fallback IP set to 192.168.0.102; subnet 192.168.0.0/24 assumed
-- Decisions: node = room with MAC-derived room_id, ble_count -> people_count,
-  flat sensor keys, up to 32 nodes, default tunables accepted
-- Stage 3c deferred (no first sensor yet)
-- Open questions reduced to credentials and the deferred sensor
-- Contracts check: contract A and contract B unchanged
-
-## Changelog v3 -> v4
-
-- Goal and environment: doorway people counter with FOMO on the Sense camera,
-  camera pins, ESP-IDF equivalents of the Arduino build settings
-- R2 retuned: RSSI cutoff, 20 s TTL, 50/100 ms scan
-- R12-R17 added (capture, inference, tracker, line crossing, shared state,
-  vision health)
-- Contract A: new optional "vision" key (additive, v stays 1). Contract B:
-  people_count source selectable, new flat keys ble_devices, vision_entries,
-  vision_exits
-- New components camera_vision and centroid_tracker; core split; PSRAM, mutex,
-  no-delay and non-blocking serial rules; privacy non-goals
-- Stages 2b and 2c added; calibration notes added
-- Contracts check: no existing key was renamed or removed, so contract A is
-  not broken. The meaning of people_count at the gateway changes from BLE to
-  vision when a camera is healthy (your request)
-
-## Changelog v4 -> v5
-
-- Vision: FOMO doorway line counting replaced by esp-dl YOLO11n (COCO
-  person class) on a whole-room picture every 9 s. R12-R17 rewritten; the
-  tracker and line-crossing rules no longer apply
-- R14 (new meaning): inference runs on both cores through esp-dl's
-  multi-core runtime, at the lowest priority so BLE and mesh stay fast
-- Contract A: "vision" now carries only "occupancy" (entries/exits removed,
-  approved by the user). Contract B: vision_entries/vision_exits no longer
-  sent; people_count AUTO uses the room occupancy
-- Environment: factory partition 7 MB (model in flash rodata), CPU 240 MHz,
-  default cache sizes (larger caches cost ~48 KB internal RAM and made the
-  BLE controller init fail), task watchdog 10 s, tools/pio_espdl_model.py
-  as a PlatformIO extra script
-- Boot order: camera init first (DMA RAM), then mesh + BLE, then the vision
-  task loads the model. The vision task's C++ allocations prefer PSRAM
-  (operator new in vision_infer.cpp); if less than 40 KB internal RAM is
-  left after loading, the model is unloaded and vision stays off
-- First sensor (Stage 3c): DHT11 on D10 (GPIO9), temp_c + hum_pct; the fake
-  sensor is disabled
-- Contracts check: contract A changed (keys removed from "vision"), with
-  approval. Contract B lost two optional extra keys; the gateway never
-  used them
-
-## Changelog v5 -> v6
-
-- Contracts A and B merged into the gateway room object (see the v6 note at
-  the top), on the user's instruction. Node reports no longer carry
-  "vision"; the camera count is the top-level people_count. Sensors stay
-  nested under "sensors" on both hops (the gateway reads sensors.temp_c)
-- PEOPLE_COUNT_SOURCE: AUTO removed (sending ble_count as people_count would
-  stop the gateway's own BLE fallback); VISION (default) or BLE
-- New config: REPORT_FLOOR(_ENABLED), gateway limits for id, room_name,
-  hazard and counts
-- Serial JSON: when vision is unhealthy it now shows vision_state, state_ms
-  and vision_detail, so a stuck or failed stage is visible without the log
-- Contracts check: both wire formats changed, as requested. The gateway
-  accepts the new object; the old flat sensor keys and ble_devices are gone
-- Internal RAM (measured on hardware: model load used ~41 KB internal even
-  with PSRAM-first operator new, because esp-dl allocates layers with
-  heap_caps_malloc(MALLOC_CAP_DEFAULT), internal first; 36 KB left < 40 KB
-  guard -> vision off). Freed ~40 KB: camera PSRAM DMA mode (no 30 KB
-  internal bounce buffer) and the vision task stack in PSRAM (allowed: the
-  task never writes flash)
+- v1: BLE counter + sensors over mesh, TCP to a server
+- v2: uplink to the STM32H7 Room Gateway over UDP 5005 with batching;
+  discovery (R9), offline children (R10), replies (R11) specified
+- v3: gateway 192.168.0.102, node = room, PlatformIO 6.2.0, ESP-IDF pinned
+- v4: overhead doorway counter with Edge Impulse FOMO + centroid tracker;
+  BLE retuned (-72 dBm, 20 s, 50/100 ms)
+- v5: FOMO replaced by YOLO11n whole-room count every 9 s, dual-core at
+  lowest priority; DHT11 on D10; memory fixes (boot order, caches back to
+  default, CPU 240 MHz, PSRAM-first C++ heap for the vision task)
+- v6: one report format = gateway room object on both hops (separate
+  mesh/gateway contracts dropped, people_count = camera only, hazard never
+  generated, floor added); vision state in serial JSON; camera PSRAM DMA
+  and vision stack in PSRAM to free internal RAM
