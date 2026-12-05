@@ -1,12 +1,12 @@
 /**
  * @file    persist.c
- * @brief   Flash persistence of the floor-plan SVG + room layout. See persist.h.
+ * @brief   Flash persistence of floors, per-floor SVGs + room layout. See persist.h.
  *
  * STM32H753 flash notes:
  *  - Programming unit is a 256-bit (32-byte) flash word, written once after
  *    erase (HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, ...)).
- *  - The two persistence sectors are in bank 2; the firmware runs from bank 1
- *    (the linker script stops FLASH at 1792 KB), so erasing/programming never
+ *  - The persistence sectors are in bank 2; the firmware runs from bank 1
+ *    (the linker script stops FLASH at 1536 KB), so erasing/programming never
  *    stalls instruction fetch and interrupts can stay enabled.
  *  - The data cache may hold stale lines of the sector after erase/program:
  *    they are invalidated before reading back.
@@ -14,6 +14,12 @@
  *    error, and reading it raises a bus fault. Boot-time reads of the
  *    sectors therefore run with FAULTMASK + CCR.BFHFNMIGN and check the
  *    DBECCERR flag instead of faulting (otherwise: reset loop).
+ *
+ * Format history:
+ *  - v1 ("RGW1", firmware 1.0 single-map): one SVG + 48-byte layout records,
+ *    one image per sector in bank 2 sectors 6 / 7. Read once at boot and
+ *    migrated (map -> floor 0, every room -> floor 0), then rewritten as v2.
+ *  - v2 ("RGW2"): see persist.h.
  */
 #include "persist.h"
 
@@ -29,33 +35,89 @@
 
 #if ENABLE_FLASH_PERSIST
 
-#define PERSIST_MAGIC        0x31574752u   /* "RGW1" */
-#define PERSIST_VERSION      1u
-#define OFF_LAYOUT           0x0020u
-#define OFF_SVG              0x0800u
+#define PERSIST_MAGIC        0x32574752u   /* "RGW2" */
+#define PERSIST_VERSION      2u
 #define WORD                 32u           /* flash word */
+#define OFF_FLOORS           0x0020u
+#define OFF_LAYOUT           0x0200u
+#define OFF_SVG              0x1000u
+#define IMAGE_SIZE           ((uint32_t)PERSIST_SECTORS_PER_IMAGE * FLASH_SECTOR_SIZE)
 #define WORDS_PER_POLL       16u           /* ~1-2 ms of programming per call */
 #define RETRY_AFTER_ERROR_MS 30000u
 
-_Static_assert(OFF_LAYOUT + ROOM_MAX_ROOMS * sizeof(room_layout_rec_t) <= OFF_SVG,
-               "room layout does not fit before the SVG area");
-_Static_assert(OFF_SVG + MAP_SVG_MAX_BYTES <= FLASH_SECTOR_SIZE,
-               "MAP_SVG_MAX_BYTES does not fit in one flash sector");
-_Static_assert(PERSIST_SECTOR_A != PERSIST_SECTOR_B && PERSIST_SECTOR_A < 8 && PERSIST_SECTOR_B < 8,
-               "bad persistence sectors");
+#define ROUND_WORD(n)        (((uint32_t)(n) + WORD - 1u) & ~(WORD - 1u))
+
+/* v1 (migration only) */
+#define V1_MAGIC             0x31574752u   /* "RGW1" */
+#define V1_OFF_LAYOUT        0x0020u
+#define V1_OFF_SVG           0x0800u
+#define V1_SVG_MAX           (48u * 1024u)
+#define V1_SECTOR_A          6
+#define V1_SECTOR_B          7
+
+#define FLOOR_F_CUSTOM       0x01u
 
 typedef struct {
     uint32_t magic;
     uint16_t version;
-    uint16_t layout_count;
+    uint8_t  floor_count;
+    uint8_t  layout_count;
     uint32_t seq;
-    uint32_t svg_len;     /* 0 = built-in default map */
-    uint32_t svg_crc;
+    uint32_t floors_crc;
     uint32_t layout_crc;
+    uint32_t svg_end;     /* end offset of the SVG area (image bytes used) */
     uint32_t reserved;
     uint32_t hdr_crc;     /* CRC32 of the 28 bytes above */
 } persist_hdr_t;
+
+typedef struct {
+    int8_t   number;
+    uint8_t  flags;       /* FLOOR_F_* */
+    uint8_t  reserved[2];
+    uint32_t svg_off;     /* from the image start */
+    uint32_t svg_len;     /* 0 = placeholder */
+    uint32_t svg_crc;
+    char     name[24];
+    uint8_t  reserved2[8];
+} floor_rec_t;
+
+typedef struct {          /* v1 header */
+    uint32_t magic;
+    uint16_t version;
+    uint16_t layout_count;
+    uint32_t seq;
+    uint32_t svg_len;
+    uint32_t svg_crc;
+    uint32_t layout_crc;
+    uint32_t reserved;
+    uint32_t hdr_crc;
+} v1_hdr_t;
+
+typedef struct {          /* v1 layout record */
+    uint32_t room_id;
+    float    x, y;
+    uint8_t  flags;
+    char     name[33];
+    uint8_t  reserved[2];
+} v1_layout_rec_t;
+
 _Static_assert(sizeof(persist_hdr_t) == WORD, "header must be one flash word");
+_Static_assert(sizeof(v1_hdr_t) == WORD, "v1 header is one flash word");
+_Static_assert(sizeof(floor_rec_t) == 48, "floor_rec_t is a flash format");
+_Static_assert(sizeof(v1_layout_rec_t) == 48, "v1 layout record is 48 bytes");
+_Static_assert(FLOOR_NAME_MAX + 1 <= 24, "floor name does not fit the flash record");
+_Static_assert(OFF_FLOORS + MAX_FLOORS * sizeof(floor_rec_t) <= OFF_LAYOUT, "floor table too large");
+_Static_assert(OFF_LAYOUT + ROOM_MAX_ROOMS * sizeof(room_layout_rec_t) <= OFF_SVG,
+               "room layout does not fit before the SVG area");
+_Static_assert(ROOM_MAX_ROOMS <= 255, "layout_count is 8 bits");
+_Static_assert(OFF_SVG + MAX_FLOORS * ROUND_WORD(MAP_FLOOR_SVG_MAX_BYTES) <= IMAGE_SIZE,
+               "MAX_FLOORS x MAP_FLOOR_SVG_MAX_BYTES does not fit in one flash image");
+_Static_assert(PERSIST_SECTORS_PER_IMAGE >= 1 &&
+               PERSIST_SECTOR_A + PERSIST_SECTORS_PER_IMAGE <= 8 &&
+               PERSIST_SECTOR_B + PERSIST_SECTORS_PER_IMAGE <= 8 &&
+               (PERSIST_SECTOR_A + PERSIST_SECTORS_PER_IMAGE <= PERSIST_SECTOR_B ||
+                PERSIST_SECTOR_B + PERSIST_SECTORS_PER_IMAGE <= PERSIST_SECTOR_A),
+               "bad / overlapping persistence sectors");
 
 typedef enum {
     PS_IDLE,
@@ -64,41 +126,50 @@ typedef enum {
     PS_DRAIN,   /* save aborted during erase: wait for the hardware, then idle */
 } pstate_t;
 
-static pstate_t          s_state;
-static int               s_cur_sector = -1;   /* sector holding the newest image */
-static int               s_target;
-static uint32_t          s_seq;
-static uint32_t          s_saves, s_errors;
-static const char       *s_last_error = "";
-static uint32_t          s_retry_at;
+static const int   s_first_sector[2] = {PERSIST_SECTOR_A, PERSIST_SECTOR_B};
+
+static pstate_t    s_state;
+static int         s_cur = -1;         /* image (0 = A, 1 = B) holding the newest data */
+static int         s_target;
+static int         s_erase_next;       /* sectors of the target image erased so far */
+static uint32_t    s_seq;
+static uint32_t    s_saves, s_errors;
+static const char *s_last_error = "";
+static uint32_t    s_retry_at;
+static bool        s_force_save;       /* migrated from v1: rewrite as v2 */
 
 /* change tracking */
-static uint32_t          s_seen_layout, s_seen_map;
-static uint32_t          s_saved_layout, s_saved_map;
-static uint32_t          s_snap_layout, s_snap_map;
-static uint32_t          s_last_change;
+static uint32_t    s_seen_layout, s_seen_map;
+static uint32_t    s_saved_layout, s_saved_map;
+static uint32_t    s_snap_layout, s_snap_map;
+static uint32_t    s_last_change;
 
-/* image being written */
+/* image being written (or read at boot) */
 static persist_hdr_t     s_hdr;
+static floor_rec_t       s_floors[MAX_FLOORS];
 static room_layout_rec_t s_layout[ROOM_MAX_ROOMS];
-static map_view_t        s_view;
-static size_t            s_svg_len;
+static map_view_t        s_views[MAX_FLOORS];
 static uint32_t          s_off;
 static uint32_t          s_wbuf[WORD / 4] __attribute__((aligned(32)));
+
+static inline uint32_t image_addr(int img)
+{
+    return FLASH_BANK2_BASE + (uint32_t)s_first_sector[img] * FLASH_SECTOR_SIZE;
+}
 
 static inline uint32_t sector_addr(int sector)
 {
     return FLASH_BANK2_BASE + (uint32_t)sector * FLASH_SECTOR_SIZE;
 }
 
-static inline uint32_t round_word(uint32_t n)
-{
-    return (n + WORD - 1u) & ~(WORD - 1u);
-}
+static uint32_t floors_bytes(void) { return (uint32_t)s_hdr.floor_count * sizeof(floor_rec_t); }
+static uint32_t layout_bytes(void) { return (uint32_t)s_hdr.layout_count * sizeof(room_layout_rec_t); }
 
-static uint32_t layout_bytes(void)
+static void release_views(void)
 {
-    return (uint32_t)s_hdr.layout_count * (uint32_t)sizeof(room_layout_rec_t);
+    for (int i = 0; i < MAX_FLOORS; i++) {
+        map_store_release(&s_views[i]);
+    }
 }
 
 /* ---- Fault-tolerant read (see file header) ------------------------------ */
@@ -109,7 +180,7 @@ static bool flash_safe_read(void *dst, uint32_t addr, size_t len)
 {
     uint32_t ccr = SCB->CCR;
 
-    SCB_InvalidateDCache_by_Addr((void *)(addr & ~31u), (int32_t)(round_word(len) + 32u));
+    SCB_InvalidateDCache_by_Addr((void *)(addr & ~31u), (int32_t)(ROUND_WORD(len) + 32u));
     __HAL_FLASH_CLEAR_FLAG_BANK2(ECC_FLAGS_BANK2);
     __set_FAULTMASK(1);
     SCB->CCR = ccr | SCB_CCR_BFHFNMIGN_Msk;
@@ -134,37 +205,129 @@ static bool header_valid(const persist_hdr_t *h)
 {
     return h->magic == PERSIST_MAGIC && h->version == PERSIST_VERSION &&
            h->hdr_crc == crc32_update(0, h, offsetof(persist_hdr_t, hdr_crc)) &&
-           h->svg_len <= MAP_SVG_MAX_BYTES && h->layout_count <= ROOM_MAX_ROOMS;
+           h->floor_count >= 1 && h->floor_count <= MAX_FLOORS &&
+           h->layout_count <= ROOM_MAX_ROOMS && h->svg_end >= OFF_SVG && h->svg_end <= IMAGE_SIZE;
 }
 
-/* Load one image completely; false if anything does not check out. */
-static bool load_image(int sector, const persist_hdr_t *h, uint32_t now_ms)
+/* Attach the floors of s_floors[] to map_store, reading SVGs from base. */
+static bool restore_floors(uint32_t base, int count)
 {
-    uint32_t base = sector_addr(sector);
+    bool have_ground = false;
+    for (int i = 0; i < count; i++) {
+        have_ground |= s_floors[i].number == 0;
+    }
+    for (int i = 0; i < count; i++) {
+        const floor_rec_t *f = &s_floors[i];
+        char name[sizeof f->name];
+        memcpy(name, f->name, sizeof name);
+        name[sizeof name - 1] = '\0';
+        if (map_store_floor_ensure(f->number, NULL) < 0) {
+            return false;
+        }
+        if (i == 0 && !have_ground) {
+            map_store_floor_remove(0);   /* the user had deleted the ground floor */
+        }
+        map_store_floor_rename(f->number, name);
+        if (f->flags & FLOOR_F_CUSTOM) {
+            char *dst = map_store_restore_buffer();
+            if (dst == NULL || f->svg_len == 0 || f->svg_len > MAP_FLOOR_SVG_MAX_BYTES ||
+                f->svg_off < OFF_SVG || f->svg_off + f->svg_len > IMAGE_SIZE ||
+                !flash_safe_read(dst, base + f->svg_off, f->svg_len) ||
+                !map_store_restore_commit(f->number, f->svg_len, f->svg_crc)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/* Load one v2 image completely; false (and map_store reset) if anything
+ * does not check out. */
+static bool load_image(int img, const persist_hdr_t *h, uint32_t now_ms)
+{
+    uint32_t base = image_addr(img);
+    size_t   fb   = (size_t)h->floor_count * sizeof(floor_rec_t);
     size_t   lb   = (size_t)h->layout_count * sizeof(room_layout_rec_t);
 
-    if (!flash_safe_read(s_layout, base + OFF_LAYOUT, lb) ||
+    if (!flash_safe_read(s_floors, base + OFF_FLOORS, fb) ||
+        crc32_update(0, s_floors, fb) != h->floors_crc ||
+        !flash_safe_read(s_layout, base + OFF_LAYOUT, lb) ||
         crc32_update(0, s_layout, lb) != h->layout_crc) {
         return false;
     }
-    if (h->svg_len > 0) {
-        if (!flash_safe_read(map_store_restore_buffer(), base + OFF_SVG, h->svg_len) ||
-            !map_store_restore_commit(h->svg_len, h->svg_crc)) {
-            return false;
-        }
+    if (!restore_floors(base, h->floor_count)) {
+        map_store_init();
+        return false;
     }
     room_state_import_layout(s_layout, h->layout_count, now_ms);
     return true;
 }
 
+/* Firmware 1.0 image: one map + rooms, all on floor 0. */
+static bool migrate_v1(uint32_t now_ms)
+{
+    const int sectors[2] = {V1_SECTOR_A, V1_SECTOR_B};
+    v1_hdr_t  h[2];
+    bool      ok[2];
+
+    for (int i = 0; i < 2; i++) {
+        ok[i] = flash_safe_read(&h[i], sector_addr(sectors[i]), sizeof h[i]) &&
+                h[i].magic == V1_MAGIC && h[i].version == 1u &&
+                h[i].hdr_crc == crc32_update(0, &h[i], offsetof(v1_hdr_t, hdr_crc)) &&
+                h[i].svg_len <= V1_SVG_MAX && h[i].layout_count <= ROOM_MAX_ROOMS;
+    }
+    int order[2] = {0, 1};
+    if (ok[0] && ok[1] && (int32_t)(h[1].seq - h[0].seq) > 0) {
+        order[0] = 1;
+        order[1] = 0;
+    }
+    for (int k = 0; k < 2; k++) {
+        int i = order[k];
+        if (!ok[i]) continue;
+        uint32_t        base = sector_addr(sectors[i]);
+        v1_layout_rec_t old;
+        uint32_t        crc  = 0;
+        bool            good = true;
+
+        for (uint16_t r = 0; r < h[i].layout_count && good; r++) {
+            good = flash_safe_read(&old, base + V1_OFF_LAYOUT + r * sizeof old, sizeof old);
+            crc  = crc32_update(crc, &old, sizeof old);
+            room_layout_rec_t *n = &s_layout[r];
+            memset(n, 0, sizeof *n);
+            n->room_id = old.room_id;
+            n->x       = old.x;
+            n->y       = old.y;
+            n->flags   = old.flags & (ROOM_LAYOUT_F_COORDS | ROOM_LAYOUT_F_NAME);
+            memcpy(n->name, old.name, sizeof n->name);
+        }
+        if (!good || crc != h[i].layout_crc) {
+            continue;
+        }
+        if (h[i].svg_len > 0) {
+            char *dst = map_store_restore_buffer();
+            if (h[i].svg_len > MAP_FLOOR_SVG_MAX_BYTES || dst == NULL ||
+                !flash_safe_read(dst, base + V1_OFF_SVG, h[i].svg_len) ||
+                !map_store_restore_commit(0, h[i].svg_len, h[i].svg_crc)) {
+                log_printf("[persist] v1 map (%lu B) could not be migrated (per-floor limit %lu B)\r\n",
+                           (unsigned long)h[i].svg_len, (unsigned long)MAP_FLOOR_SVG_MAX_BYTES);
+            }
+        }
+        room_state_import_layout(s_layout, h[i].layout_count, now_ms);
+        log_printf("[persist] migrated v1 image #%lu (sector %d) to floor 0: %u placed rooms\r\n",
+                   (unsigned long)h[i].seq, sectors[i], (unsigned)h[i].layout_count);
+        return true;
+    }
+    return false;
+}
+
 void persist_init(uint32_t now_ms)
 {
-    const int     sectors[2] = {PERSIST_SECTOR_A, PERSIST_SECTOR_B};
     persist_hdr_t h[2];
     bool          ok[2];
 
+    for (int i = 0; i < MAX_FLOORS; i++) s_views[i].ref = -1;
     for (int i = 0; i < 2; i++) {
-        ok[i] = flash_safe_read(&h[i], sector_addr(sectors[i]), sizeof h[i]) && header_valid(&h[i]);
+        ok[i] = flash_safe_read(&h[i], image_addr(i), sizeof h[i]) && header_valid(&h[i]);
     }
     /* newest first (sequence compare is wrap-around safe) */
     int order[2] = {0, 1};
@@ -177,22 +340,25 @@ void persist_init(uint32_t now_ms)
         if (!ok[i]) {
             continue;
         }
-        if (load_image(sectors[i], &h[i], now_ms)) {
-            s_cur_sector = sectors[i];
-            s_seq        = h[i].seq;
-            log_printf("[persist] restored image #%lu from bank 2 sector %d: map %s (%lu B), %u placed rooms\r\n",
-                       (unsigned long)s_seq, s_cur_sector, h[i].svg_len ? "custom" : "default",
-                       (unsigned long)h[i].svg_len, (unsigned)h[i].layout_count);
+        if (load_image(i, &h[i], now_ms)) {
+            s_cur = i;
+            s_seq = h[i].seq;
+            log_printf("[persist] restored image #%lu from bank 2 sectors %d-%d: %u floor(s), %u placed rooms\r\n",
+                       (unsigned long)s_seq, s_first_sector[i], s_first_sector[i] + PERSIST_SECTORS_PER_IMAGE - 1,
+                       (unsigned)h[i].floor_count, (unsigned)h[i].layout_count);
             break;
         }
-        log_printf("[persist] image in sector %d is corrupt, ignored\r\n", sectors[i]);
+        log_printf("[persist] image at sector %d is corrupt, ignored\r\n", s_first_sector[i]);
     }
-    if (s_cur_sector < 0) {
-        log_printf("[persist] no saved map/layout, using defaults\r\n");
+    if (s_cur < 0) {
+        if (migrate_v1(now_ms)) {
+            s_force_save = true;
+        } else {
+            log_printf("[persist] no saved floors/layout, using defaults\r\n");
+        }
     }
     s_seen_layout = s_saved_layout = room_state_layout_counter();
     s_seen_map    = s_saved_map    = map_store_generation();
-    s_view.ref    = -1;
 }
 
 /* ---- Save state machine -------------------------------------------------- */
@@ -202,32 +368,57 @@ static void save_fail(const char *why, uint32_t now_ms)
     s_errors++;
     s_last_error = why;
     s_retry_at   = now_ms + RETRY_AFTER_ERROR_MS;
-    map_store_release(&s_view);
+    release_views();
     HAL_FLASH_Lock();
     s_state = PS_IDLE;
     log_printf("[persist] save failed: %s (FLASH SR2=0x%08lx), retry in %lu s\r\n", why,
                (unsigned long)FLASH->SR2, (unsigned long)(RETRY_AFTER_ERROR_MS / 1000u));
 }
 
+static void erase_sector(int sector)
+{
+    FLASH_Erase_Sector((uint32_t)sector, FLASH_BANK_2, FLASH_VOLTAGE_RANGE_3);
+}
+
 static void save_start(uint32_t now_ms)
 {
+    int8_t   order[MAX_FLOORS];
+    int      nf;
+    uint32_t off = OFF_SVG;
+
     s_snap_layout = s_seen_layout;
     s_snap_map    = s_seen_map;
-    s_target      = (s_cur_sector == PERSIST_SECTOR_A) ? PERSIST_SECTOR_B : PERSIST_SECTOR_A;
+    s_target      = (s_cur == 0) ? 1 : 0;
 
     memset(&s_hdr, 0, sizeof s_hdr);
-    s_hdr.layout_count = (uint16_t)room_state_export_layout(s_layout, ROOM_MAX_ROOMS);
+    memset(s_floors, 0xFF, sizeof s_floors);
+    s_hdr.layout_count = (uint8_t)room_state_export_layout(s_layout, ROOM_MAX_ROOMS);
     s_hdr.layout_crc   = crc32_update(0, s_layout, layout_bytes());
 
-    map_store_acquire(&s_view);
-    s_svg_len = map_store_is_custom() ? s_view.len : 0u;
-    s_hdr.magic    = PERSIST_MAGIC;
-    s_hdr.version  = PERSIST_VERSION;
-    s_hdr.seq      = s_seq + 1u;
-    s_hdr.svg_len  = (uint32_t)s_svg_len;
-    s_hdr.svg_crc  = s_svg_len ? map_store_crc() : 0u;
-    s_hdr.reserved = 0xFFFFFFFFu;
-    s_hdr.hdr_crc  = crc32_update(0, &s_hdr, offsetof(persist_hdr_t, hdr_crc));
+    nf = map_store_floor_order(order);
+    for (int k = 0; k < nf; k++) {
+        const floor_info_t *f = map_store_floor_at(order[k]);
+        floor_rec_t        *r = &s_floors[k];
+        memset(r, 0, sizeof *r);
+        r->number = f->number;
+        memcpy(r->name, f->name, sizeof f->name);
+        if (f->has_custom_map) {
+            map_store_acquire(f->number, &s_views[k]);   /* held until the save ends */
+            r->flags   = FLOOR_F_CUSTOM;
+            r->svg_off = off;
+            r->svg_len = (uint32_t)s_views[k].len;
+            r->svg_crc = f->svg_crc;
+            off += ROUND_WORD(r->svg_len);
+        }
+    }
+    s_hdr.floor_count = (uint8_t)nf;
+    s_hdr.floors_crc  = crc32_update(0, s_floors, floors_bytes());
+    s_hdr.magic       = PERSIST_MAGIC;
+    s_hdr.version     = PERSIST_VERSION;
+    s_hdr.seq         = s_seq + 1u;
+    s_hdr.svg_end     = off;
+    s_hdr.reserved    = 0xFFFFFFFFu;
+    s_hdr.hdr_crc     = crc32_update(0, &s_hdr, offsetof(persist_hdr_t, hdr_crc));
 
     HAL_FLASH_Unlock();
     __HAL_FLASH_CLEAR_FLAG_BANK2(FLASH_FLAG_ALL_ERRORS_BANK2);
@@ -235,11 +426,13 @@ static void save_start(uint32_t now_ms)
         save_fail("flash bank 2 busy", now_ms);
         return;
     }
-    FLASH_Erase_Sector((uint32_t)s_target, FLASH_BANK_2, FLASH_VOLTAGE_RANGE_3);
+    s_erase_next = 1;
+    erase_sector(s_first_sector[s_target]);
     s_state = PS_ERASING;
-    log_printf("[persist] saving image #%lu to sector %d (map %lu B, %u placed rooms)...\r\n",
-               (unsigned long)s_hdr.seq, s_target, (unsigned long)s_svg_len,
-               (unsigned)s_hdr.layout_count);
+    log_printf("[persist] saving image #%lu to sectors %d-%d (%u floor(s), %lu B of maps, %u placed rooms)...\r\n",
+               (unsigned long)s_hdr.seq, s_first_sector[s_target],
+               s_first_sector[s_target] + PERSIST_SECTORS_PER_IMAGE - 1, (unsigned)nf,
+               (unsigned long)(off - OFF_SVG), (unsigned)s_hdr.layout_count);
 }
 
 static bool erase_done(void)
@@ -251,42 +444,45 @@ static bool erase_done(void)
     return true;
 }
 
+/* Copy the part of region [roff, roff+len) that falls into word [off, off+WORD). */
+static void overlay(uint8_t *w, uint32_t off, uint32_t roff, const void *data, uint32_t len)
+{
+    uint32_t a = off > roff ? off : roff;
+    uint32_t b = (off + WORD < roff + len) ? off + WORD : roff + len;
+    if (a < b) {
+        memcpy(w + (a - off), (const uint8_t *)data + (a - roff), b - a);
+    }
+}
+
 /* Bytes of the virtual image at offset off (0xFF outside the payloads). */
 static void image_word(uint32_t off, uint8_t *w)
 {
-    const uint8_t *lay = (const uint8_t *)s_layout;
-    const uint8_t *svg = (const uint8_t *)s_view.data;
-    uint32_t       lb  = layout_bytes();
-
     memset(w, 0xFF, WORD);
-    for (uint32_t i = 0; i < WORD; i++) {
-        uint32_t o = off + i;
-        if (o < OFF_LAYOUT) {
-            w[i] = ((const uint8_t *)&s_hdr)[o];
-        } else if (o < OFF_LAYOUT + lb) {
-            w[i] = lay[o - OFF_LAYOUT];
-        } else if (o >= OFF_SVG && o < OFF_SVG + s_svg_len) {
-            w[i] = svg[o - OFF_SVG];
+    overlay(w, off, 0, &s_hdr, sizeof s_hdr);
+    overlay(w, off, OFF_FLOORS, s_floors, floors_bytes());
+    overlay(w, off, OFF_LAYOUT, s_layout, layout_bytes());
+    for (int k = 0; k < s_hdr.floor_count; k++) {
+        if (s_floors[k].flags & FLOOR_F_CUSTOM) {
+            overlay(w, off, s_floors[k].svg_off, s_views[k].data, s_floors[k].svg_len);
         }
     }
 }
 
-/* Next offset to program after `off`; 0 = only the header is left. */
-static uint32_t next_offset(uint32_t off)
-{
-    uint32_t lay_end = OFF_LAYOUT + round_word(layout_bytes());
-    uint32_t svg_end = OFF_SVG + round_word((uint32_t)s_svg_len);
-    off += WORD;
-    if (off >= lay_end && off < OFF_SVG) {
-        off = OFF_SVG;
-    }
-    return off >= svg_end ? 0u : off;
-}
-
-static bool program_word(uint32_t off)
+/* Program one word; erased (all-0xFF) words are skipped. */
+static bool program_word(uint32_t off, bool *wrote)
 {
     image_word(off, (uint8_t *)s_wbuf);
-    return HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, sector_addr(s_target) + off,
+    *wrote = false;
+    for (unsigned i = 0; i < WORD / 4; i++) {
+        if (s_wbuf[i] != 0xFFFFFFFFu) {
+            *wrote = true;
+            break;
+        }
+    }
+    if (!*wrote) {
+        return true;
+    }
+    return HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, image_addr(s_target) + off,
                              (uint32_t)(uintptr_t)s_wbuf) == HAL_OK;
 }
 
@@ -294,13 +490,20 @@ static bool program_word(uint32_t off)
  * header commits the image. */
 static bool verify_payload(void)
 {
-    uint32_t base = sector_addr(s_target);
-    SCB_InvalidateDCache_by_Addr((void *)base, (int32_t)(OFF_SVG + round_word((uint32_t)s_svg_len)));
-    if (crc32_update(0, (const void *)(base + OFF_LAYOUT), layout_bytes()) != s_hdr.layout_crc) {
+    uint32_t base = image_addr(s_target);
+    SCB_InvalidateDCache_by_Addr((void *)base, (int32_t)s_hdr.svg_end);
+    if (crc32_update(0, (const void *)(base + OFF_FLOORS), floors_bytes()) != s_hdr.floors_crc ||
+        crc32_update(0, (const void *)(base + OFF_LAYOUT), layout_bytes()) != s_hdr.layout_crc) {
         return false;
     }
-    return s_svg_len == 0 ||
-           crc32_update(0, (const void *)(base + OFF_SVG), s_svg_len) == s_hdr.svg_crc;
+    for (int k = 0; k < s_hdr.floor_count; k++) {
+        const floor_rec_t *f = &s_floors[k];
+        if ((f->flags & FLOOR_F_CUSTOM) &&
+            crc32_update(0, (const void *)(base + f->svg_off), f->svg_len) != f->svg_crc) {
+            return false;
+        }
+    }
+    return true;
 }
 
 void persist_poll(uint32_t now_ms)
@@ -315,7 +518,7 @@ void persist_poll(uint32_t now_ms)
 
     switch (s_state) {
     case PS_IDLE: {
-        bool dirty = s_seen_layout != s_saved_layout || s_seen_map != s_saved_map;
+        bool dirty = s_force_save || s_seen_layout != s_saved_layout || s_seen_map != s_saved_map;
         if (dirty && now_ms - s_last_change >= PERSIST_DEBOUNCE_MS &&
             (int32_t)(now_ms - s_retry_at) >= 0) {
             save_start(now_ms);
@@ -324,8 +527,8 @@ void persist_poll(uint32_t now_ms)
     }
 
     case PS_ERASING:
-        if (gen != s_snap_map) { /* new map: its buffer swap may reuse ours */
-            map_store_release(&s_view);
+        if (gen != s_snap_map) { /* maps changed: free our buffer references for uploads */
+            release_views();
             s_state = PS_DRAIN;
             break;
         }
@@ -336,50 +539,62 @@ void persist_poll(uint32_t now_ms)
             save_fail("sector erase error", now_ms);
             break;
         }
-        s_off   = OFF_LAYOUT;
+        if (s_erase_next < PERSIST_SECTORS_PER_IMAGE) {
+            erase_sector(s_first_sector[s_target] + s_erase_next++);
+            break;
+        }
+        s_off   = OFF_FLOORS;
         s_state = PS_PROGRAM;
         break;
 
-    case PS_PROGRAM:
+    case PS_PROGRAM: {
         if (gen != s_snap_map) {
-            /* Abandon: the header was not written, so this sector stays
-             * invalid and the previous image remains the current one. */
-            map_store_release(&s_view);
+            /* Abandon: the header was not written, so this image stays
+             * invalid and the previous one remains the current one. */
+            release_views();
             HAL_FLASH_Lock();
             s_state = PS_IDLE;
-            log_printf("[persist] map changed during save, restarting\r\n");
+            log_printf("[persist] maps changed during save, restarting\r\n");
             break;
         }
-        for (uint32_t n = 0; n < WORDS_PER_POLL && s_off != 0u; n++) {
-            if (!program_word(s_off)) {
+        uint32_t written = 0;
+        for (uint32_t n = 0; n < 8u * WORDS_PER_POLL && written < WORDS_PER_POLL &&
+                             s_off < s_hdr.svg_end; n++) {
+            bool wrote;
+            if (!program_word(s_off, &wrote)) {
                 save_fail("program error", now_ms);
                 return;
             }
-            s_off = next_offset(s_off);
+            written += wrote ? 1u : 0u;
+            s_off += WORD;
         }
-        if (s_off != 0u) {
+        if (s_off < s_hdr.svg_end) {
             break;
         }
+        bool wrote;
         if (!verify_payload()) {
             save_fail("read-back verify failed", now_ms);
             break;
         }
-        if (!program_word(0)) { /* header = commit point */
+        if (!program_word(0, &wrote)) { /* header = commit point */
             save_fail("header program error", now_ms);
             break;
         }
-        SCB_InvalidateDCache_by_Addr((void *)sector_addr(s_target), WORD);
+        SCB_InvalidateDCache_by_Addr((void *)image_addr(s_target), WORD);
         HAL_FLASH_Lock();
-        map_store_release(&s_view);
-        s_cur_sector   = s_target;
+        release_views();
+        s_cur          = s_target;
         s_seq          = s_hdr.seq;
         s_saved_layout = s_snap_layout;
         s_saved_map    = s_snap_map;
+        s_force_save   = false;
         s_saves++;
         s_last_error = "";
         s_state      = PS_IDLE;
-        log_printf("[persist] saved image #%lu (sector %d)\r\n", (unsigned long)s_seq, s_cur_sector);
+        log_printf("[persist] saved image #%lu (sector %d)\r\n", (unsigned long)s_seq,
+                   s_first_sector[s_cur]);
         break;
+    }
 
     case PS_DRAIN:
         if (erase_done()) {
@@ -393,18 +608,20 @@ void persist_poll(uint32_t now_ms)
 
 bool persist_pending(void)
 {
-    return s_state != PS_IDLE || s_seen_layout != s_saved_layout || s_seen_map != s_saved_map;
+    return s_state != PS_IDLE || s_force_save ||
+           s_seen_layout != s_saved_layout || s_seen_map != s_saved_map;
 }
 
 int persist_info_json(char *buf, size_t cap)
 {
     static const char *const names[] = {"idle", "erasing", "writing", "aborting"};
     return snprintf(buf, cap,
-                    "{\"enabled\":true,\"state\":\"%s\",\"pending\":%s,\"saves\":%lu,"
-                    "\"errors\":%lu,\"image_seq\":%lu,\"sector\":%d,\"last_error\":\"%s\"}",
-                    names[s_state], persist_pending() ? "true" : "false",
+                    "{\"enabled\":true,\"format\":%u,\"state\":\"%s\",\"pending\":%s,\"saves\":%lu,"
+                    "\"errors\":%lu,\"image_seq\":%lu,\"sector\":%d,\"image_bytes\":%lu,"
+                    "\"last_error\":\"%s\"}",
+                    (unsigned)PERSIST_VERSION, names[s_state], persist_pending() ? "true" : "false",
                     (unsigned long)s_saves, (unsigned long)s_errors, (unsigned long)s_seq,
-                    s_cur_sector, s_last_error);
+                    s_cur >= 0 ? s_first_sector[s_cur] : -1, (unsigned long)IMAGE_SIZE, s_last_error);
 }
 
 #else /* !ENABLE_FLASH_PERSIST */

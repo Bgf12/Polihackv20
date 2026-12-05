@@ -6,6 +6,7 @@ Simulate ESP-WIFI-MESH room nodes pushing telemetry to the STM32H7 gateway.
   python3 tools/sim_esp_nodes.py 192.168.1.37 --http        # POST /api/room instead
   python3 tools/sim_esp_nodes.py 192.168.1.37 --fire node-a1b2c3   # that node adds "hazard":"FIRE"
   python3 tools/sim_esp_nodes.py 192.168.1.37 --legacy      # old room_id/people_count format
+  python3 tools/sim_esp_nodes.py 192.168.1.37 --floors      # nodes also announce "floor" (0, 0, 1, -1)
 
 Schema v1 (ESP32-S3 nodes):
   {"v":1,"id":"node-a1b2c3","ble_count":3,"sensors":{"temp_c":21.4}}
@@ -22,6 +23,9 @@ import urllib.request
 
 ROOMS = [(101, "Lab A"), (102, "Corridor B"), (103, "Office 3"), (104, "Server Room")]
 NODES = ["node-a1b2c3", "node-a1b2c4", "node-0f3e21", "node-7700aa"]
+# initial floor each node announces with --floors (used by the gateway only
+# until the app assigns a floor)
+NODE_FLOORS = {"node-a1b2c3": 0, "node-a1b2c4": 0, "node-0f3e21": 1, "node-7700aa": -1}
 
 
 def discover(timeout=3.0):
@@ -44,6 +48,7 @@ def main():
     ap.add_argument("--http", action="store_true", help="use HTTP POST /api/room")
     ap.add_argument("--fire", help="room_id (legacy) or node id that reports FIRE")
     ap.add_argument("--legacy", action="store_true", help="send the old room_id/people_count format")
+    ap.add_argument("--floors", action="store_true", help='add an initial "floor" to schema v1 messages')
     ap.add_argument("--period", type=float, default=2.0)
     ap.add_argument("--discover", action="store_true")
     a = ap.parse_args()
@@ -74,6 +79,8 @@ def main():
                     "ble_count": random.randint(0, 6),
                     "sensors": {"temp_c": round(random.uniform(19.0, 24.0), 1)},
                 }
+                if a.floors:
+                    msg["floor"] = NODE_FLOORS[rid]
                 if rid == a.fire:
                     msg["hazard"] = "FIRE"
             body = json.dumps(msg).encode()

@@ -22,8 +22,11 @@
  * room_id. Legacy nodes sending a numeric room_id still work.
  *
  * Map placement (set by the phone app, never by sensor telemetry):
- *  - x / y are in the coordinate system of the stored floor-plan SVG (its
- *    viewBox user units); has_coords=false until the app places the room.
+ *  - floor is the floor number (0 = ground, -1 = basement ...) whose plan the
+ *    room is drawn on; x / y are in that floor SVG's viewBox user units;
+ *    has_coords=false until the app places the room.
+ *  - A node may announce an initial "floor" in telemetry; it is used only
+ *    until the app assigns a floor (floor_locked).
  *  - A name set by the app (name_locked) wins over room_name in telemetry.
  *  - The app may place a room before its node has ever reported
  *    (reported=false): the entry is kept and shows as stale/UNKNOWN until
@@ -70,6 +73,9 @@ typedef struct {
     char     node_id[ROOM_NODE_ID_MAX + 1]; /* "" for legacy numeric nodes */
     float    temp_c;                      /* sensors.temp_c */
     bool     has_temp;
+    /* --- floor --- */
+    int8_t   floor;                       /* floor number, default 0 */
+    bool     floor_locked;                /* floor set by the app */
 } room_t;
 
 /** Placement update from the app (POST /api/room/location). */
@@ -81,19 +87,28 @@ typedef struct {
     bool     has_xy;                      /* set x/y (and has_coords=true) */
     bool     clear_xy;                    /* remove from the map */
     float    x, y;
+    bool     has_floor;                   /* omitted: keep the current floor */
+    int8_t   floor;
 } room_location_t;
 
-/** Record persisted to flash for each app-configured room. */
+/** Record persisted to flash for each app-configured room (format v2). */
 typedef struct {
     uint32_t room_id;
     float    x, y;
     uint8_t  flags;                       /* ROOM_LAYOUT_F_* */
-    char     name[ROOM_NAME_MAX + 1];     /* 33 bytes */
+    int8_t   floor;
     uint8_t  reserved[2];
-} room_layout_rec_t;                      /* 48 bytes */
+    char     name[32 + 1];                /* locked name (ROOM_NAME_MAX <= 32) */
+    char     node_id[24 + 1];             /* string node id, "" if numeric */
+    uint8_t  reserved2[6];
+} room_layout_rec_t;                      /* 80 bytes */
 
 #define ROOM_LAYOUT_F_COORDS 0x01u
 #define ROOM_LAYOUT_F_NAME   0x02u
+#define ROOM_LAYOUT_F_FLOOR  0x04u
+
+/** Sentinel for "all floors" in room_state_to_json(). */
+#define ROOM_FLOOR_ALL       1000
 
 typedef struct {
     uint32_t rooms;
@@ -103,13 +118,21 @@ typedef struct {
     uint32_t safe_rooms;
     uint32_t blocked_rooms;
     uint32_t stale_rooms;
+    bool     has_temp;
+    float    max_temp_c;         /* hottest last-known temperature */
+    char     hazard[ROOM_HAZARD_MAX + 1]; /* worst active hazard ("" if none) */
+    char     status[32];         /* NORMAL | DEGRADED | CRITICAL_<HAZARD> */
+    /* internal: hazard selection */
+    bool     hz_fire;
+    uint32_t hz_age;
 } building_totals_t;
 
 /** Partial update as decoded from one JSON object. */
 typedef struct {
     uint32_t room_id;
     char     node_id[ROOM_NODE_ID_MAX + 1]; /* "" if the node sent a numeric id */
-    bool     has_name, has_people, has_hazard, has_online, has_temp;
+    bool     has_name, has_people, has_hazard, has_online, has_temp, has_floor;
+    int8_t   floor;                       /* optional initial floor from the node */
     char     name[ROOM_NAME_MAX + 1];
     uint16_t people_count;                /* people_count, or ble_count */
     char     hazard[ROOM_HAZARD_MAX + 1];
@@ -121,13 +144,14 @@ typedef enum {
     ROOM_UPD_OK = 0,
     ROOM_UPD_TABLE_FULL,
     ROOM_UPD_INVALID,
+    ROOM_UPD_NO_FLOOR,      /* floor not registered and no free floor slot */
 } room_upd_result_t;
 
 /** Result of a location (placement) request. */
 typedef struct {
     int         updated;      /* rooms changed */
     int         rejected;     /* objects skipped */
-    bool        table_full;   /* at least one rejection was "table full" */
+    bool        table_full;   /* at least one rejection was "table full" / no floor slot */
     uint32_t    last_room_id; /* id of the last room updated */
     const char *err;          /* last error (static string) or NULL */
 } room_loc_result_t;
@@ -192,7 +216,16 @@ bool room_state_remove(uint32_t room_id);
 /** Building-wide aggregate. */
 void room_state_totals(uint32_t now_ms, building_totals_t *out);
 
-/** "NORMAL" | "DEGRADED" (some rooms stale) | "EMERGENCY" (any hazard). */
+/** Aggregate of the rooms on one floor (ROOM_FLOOR_ALL = whole building). */
+void room_state_floor_totals(int floor, uint32_t now_ms, building_totals_t *out);
+
+/** Rooms (nodes) assigned to a floor. */
+int  room_state_floor_node_count(int floor);
+
+/**
+ * "NORMAL" | "DEGRADED" (some rooms stale) | "CRITICAL_<HAZARD>" (any active
+ * hazard, e.g. CRITICAL_FIRE; FIRE wins, otherwise the longest-running one).
+ */
 const char *room_state_building_status(const building_totals_t *t);
 
 /** Incremented on every visible change (new data, stale transition, ...). */
@@ -200,12 +233,20 @@ uint32_t room_state_change_counter(void);
 
 /**
  * Serialize the full snapshot as JSON into buf using snprintf only.
+ * Building totals and the per-floor summaries always cover every floor;
+ * floor_filter (or ROOM_FLOOR_ALL) only limits the "rooms" array.
  * @param extra_fields  pre-formatted `"key":value,` pairs inserted at the top
  *                      level (e.g. map info), or NULL.
  * @return length written (excluding NUL), or -1 if buf was too small.
  */
 int room_state_to_json(char *buf, size_t cap, uint32_t now_ms, uint32_t uptime_ms,
-                       const char *extra_fields);
+                       const char *extra_fields, int floor_filter);
+
+/** {"max_floors":..,"floors":[...]} for GET /api/floors. @return length or -1. */
+int room_state_floors_json(char *buf, size_t cap, uint32_t now_ms);
+
+/** One floor summary object. @return length, or -1 (unknown floor / too small). */
+int room_state_floor_json(int floor, char *buf, size_t cap, uint32_t now_ms);
 
 /** Read-only access for debug printing. */
 const room_t *room_state_get_table(size_t *count);

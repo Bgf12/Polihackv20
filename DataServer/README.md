@@ -37,13 +37,17 @@ Change it in `include/app_config.h`, or override any value from `platformio.ini`
 |-----------|-----------------------------------|-------|
 | ESP mesh  | `UDP :5005`                       | JSON datagram; gateway replies `{"ok":true,"accepted":N}` |
 | ESP mesh  | `POST /api/room`                  | same JSON in the body |
-| Phone app | `GET /api/status` (`/api/rooms`)  | full snapshot, CORS `*` |
-| Phone app | `GET /api/events`                 | Server-Sent Events, `event: status` every 1 s and on every change |
+| Phone app | `GET /api/status` (`/api/rooms`)  | full snapshot, CORS `*`; `?floor=N` lists only that floor's rooms |
+| Phone app | `GET /api/events`                 | Server-Sent Events, `event: status` every 1 s and on every change; `?floor=N` as above |
 | Anyone    | `GET /`                           | built-in live dashboard |
 | Anyone    | `GET /api/info`                   | IP, MAC, firmware version, ports, ETH counters, map + flash status |
-| Phone app | `GET /api/map`                    | floor-plan SVG (`image/svg+xml`), `ETag` / `If-None-Match` → 304 |
-| Phone app | `POST /api/map` (or `PUT`)        | upload a new SVG (raw body, max 48 KB) |
-| Phone app | `DELETE /api/map`                 | back to the built-in placeholder plan |
+| Phone app | `GET /api/floors`                 | floors with name, map size, node count, people, status |
+| Phone app | `GET /api/floors/{N}`             | one floor |
+| Phone app | `POST /api/floors/{N}` (or `PUT`) | add a floor / rename it: `{"floor_name":"First Floor"}` |
+| Phone app | `DELETE /api/floors/{N}`          | remove an empty floor (`409` while nodes are on it) |
+| Phone app | `GET /api/map?floor=N`            | floor-plan SVG of floor N (`/api/floors/{N}/map` too); no `floor` = floor 0 |
+| Phone app | `POST /api/map?floor=N[&name=…]`  | upload floor N's SVG (raw body, max 24 KB; `PUT` and `/api/floors/{N}/map` too) |
+| Phone app | `DELETE /api/map?floor=N`         | floor N back to its placeholder plan |
 | Phone app | `POST /api/room/location`         | place / move / rename one room (or several) |
 | Phone app | `POST /api/rooms/locations`       | batch "Save layout" |
 | Phone app | `PUT /api/rooms/{id}/location`    | same, id taken from the URL |
@@ -68,6 +72,7 @@ counts as `online:true`.
 | `id` | node id string, kept as `node_id` and mapped to a numeric `room_id` (below) |
 | `ble_count` | stored as `people_count` (BLE devices seen = occupancy estimate) |
 | `sensors.temp_c` | stored as `temp_c` (−100 to 200 °C; out-of-range values are ignored); other sensors are ignored |
+| `floor` (optional) | initial floor number; used only until the app assigns the node a floor |
 
 How `id` becomes `room_id`. The numeric `room_id` is what the map, the API and
 flash persistence key on, and it is stable across reboots:
@@ -97,39 +102,70 @@ has no `hazard` or `online`. Nodes that detect hazards can still add
 * `state`: `BLOCKED` if there is a hazard, `SAFE` if no hazard and not stale, `UNKNOWN` if no hazard but stale.
 * A stale room **keeps its last known hazard**. An alarm does not clear itself because the node went silent.
 * `total_people` counts only rooms that are not stale. `unaccounted_people` is the last known count in stale rooms.
-* `building_status`: `EMERGENCY` if any hazard, `DEGRADED` if any room is stale, otherwise `NORMAL`.
+* `building_status` (and each floor's `floor_status`): `CRITICAL_<HAZARD>` if any
+  room has a hazard (`CRITICAL_FIRE`, `CRITICAL_GAS`, …; FIRE wins, otherwise the
+  longest-running hazard), `DEGRADED` if any room is stale, otherwise `NORMAL`.
+  `emergency` is `true` whenever there is a hazard, and `alert_floors` lists the
+  floor numbers that have one (for a "FIRE ON FLOOR 1" banner).
+  *Changed in 1.1: this was `EMERGENCY`.*
+* `max_temp_c`: hottest last-known temperature (stale nodes included), `null` if none.
 
-## Floor plan and room placement
+## Floors, floor plans and room placement
 
-The gateway stores one floor-plan SVG plus an `(x, y)` position for each room, so
-the app can draw the rooms on the plan.
+The gateway keeps up to `MAX_FLOORS` (**6**) floors. Each floor has a number
+(`0` = ground, `1`, `2`, …, `-1` = basement; −10 to 99 allowed), a name
+(max 23 bytes) and its own floor-plan SVG. Every room has a `floor` plus an
+`(x, y)` position on that floor's plan.
 
-**Coordinates** are in the SVG's own user units (its `viewBox`). For the built-in
-plan that is `0 0 800 600`. Values are floats, are returned rounded to 0.01, and
-must be within ±100000.
+* Floor 0, "Ground Floor", exists from the start. Other floors are created when
+  you upload a map for them, name them with `POST /api/floors/{N}`, or place a
+  node on them. Default names: "Floor 2", "Basement 1".
+* A floor without an uploaded map serves a placeholder: the built-in plan on
+  floor 0, and a generated plan showing the floor number and name elsewhere.
+* A 7th floor gets `507` (map upload, placement and `POST /api/floors/{N}`).
+* `DELETE /api/floors/{N}` only works on a floor with no nodes on it, and the last
+  floor cannot be deleted (`409`).
+
+```sh
+curl http://192.168.1.37/api/floors
+# {"max_floors":6,"floor_count":2,"default_floor":0,"map_max_bytes":24576,"floor_min":-10,"floor_max":99,
+#  "floors":[{"floor":0,"floor_name":"Ground Floor","map_bytes":4120,"has_custom_map":true,
+#             "map_version":"1c2b3a4d","node_count":3,"placed_nodes":3,"floor_people":7,
+#             "unaccounted_people":0,"active_alerts":0,"stale_rooms":0,"max_temp_c":22.1,
+#             "floor_status":"NORMAL"}, ...]}
+
+curl -X POST http://192.168.1.37/api/floors/1 -d '{"floor_name":"First Floor"}'
+# {"ok":true,"floor":1,"floor_info":{"floor":1,"floor_name":"First Floor",...}}
+```
 
 **Upload a map:**
 
 ```sh
-curl -X POST --data-binary @floor.svg -H 'Content-Type: image/svg+xml' http://192.168.1.37/api/map
-# {"status":"ok","ok":true,"bytes_stored":4120,"map_version":"1c2b3a4d","persisted":"pending"}
+curl -X POST --data-binary @first.svg -H 'Content-Type: image/svg+xml' \
+     'http://192.168.1.37/api/map?floor=1&name=First+Floor'
+# {"status":"ok","ok":true,"floor":1,"bytes_stored":3890,"map_version":"1c2b3a4d",
+#  "persisted":"pending","floor_info":{"floor":1,"floor_name":"First Floor",...}}
 ```
 
+* Without `floor` the upload goes to floor 0 (the old single-map behaviour).
+  `name` (URL-encoded, optional) names the floor in the same request.
 * Send the body with `Content-Length`. Chunked transfer gets `411`.
 * The body is streamed straight into RAM as TCP segments arrive, so its size is
   not limited by the 6 KB request buffer.
 * `Expect: 100-continue` is answered.
 * The body must look like an SVG: an `<svg` root, ending in `>`, with no NUL bytes.
   Otherwise the upload gets `415`.
-* Larger than `MAP_SVG_MAX_BYTES` (**48 KB**) gets `413` with `max_bytes`.
-* `503` means the previous map is still being sent to someone. Retry after a
-  second or two.
+* Larger than `MAP_FLOOR_SVG_MAX_BYTES` (**24 KB** per floor) gets `413` with
+  `max_bytes`. A floor number out of range gets `400`.
+* `503` means old maps are still being sent to someone or saved to flash.
+  Retry after a second or two.
 * The old map stays in place until a new upload has arrived complete and passed
   the check.
 
-`GET /api/map` serves the SVG with these headers:
+`GET /api/map?floor=N` serves the SVG with these headers (`404` for an unknown floor):
 
 * `ETag: "<map_version>"`. Send it back in `If-None-Match` to get `304`.
+* `X-Floor: N`.
 * `Content-Security-Policy: default-src 'none'` and `nosniff`, because the SVG is
   user content served from the gateway's origin. Show it in an `<img>` or
   `<image>`, or in your native SVG renderer. Do not inject it into a web page
@@ -139,24 +175,30 @@ curl -X POST --data-binary @floor.svg -H 'Content-Type: image/svg+xml' http://19
 
 ```sh
 curl -X POST http://192.168.1.37/api/room/location -H 'Content-Type: application/json' \
-     -d '{"room_id":101,"room_name":"Lab A","x":245.5,"y":380.0}'
-# {"ok":true,"updated":1,"rejected":0,"room":{"room_id":101,...,"x":245.5,"y":380.0,"has_coords":true}}
+     -d '{"id":"node-a1b2c3","floor":1,"room_name":"Server Room","x":310.5,"y":195.0}'
+# {"ok":true,"updated":1,"rejected":0,"room":{"id":"node-a1b2c3",...,"floor":1,...,"x":310.5,"y":195.0,"has_coords":true}}
 
 curl -X POST http://192.168.1.37/api/rooms/locations -H 'Content-Type: application/json' \
-     -d '{"rooms":[{"room_id":101,"x":245.5,"y":380.0},{"room_id":102,"x":510.0,"y":380.0}]}'
+     -d '{"rooms":[{"id":"node-a1b2c3","floor":0,"x":245.5,"y":380.0},{"id":"node-d4e5f6","floor":1,"x":310.5,"y":195.0}]}'
 # {"ok":true,"updated":2,"rejected":0}
 ```
 
 * Both routes accept one object, an array, or `{"rooms":[...]}`.
+* `floor` is an integer. **If it is omitted, the room stays on its current floor**
+  (floor 0 for a new room), so an x/y-only update never moves a node to another
+  floor. A floor that does not exist yet is created (if a slot is free).
 * `room_name` is optional. If you send it, the app's name wins over the
   `room_name` in ESP telemetry from then on.
 * `"x":null,"y":null` (or `"has_coords":false`) takes a room off the map.
 * Invalid entries are skipped and counted in `rejected`, with the last `error`.
-* The response is `400` if nothing was applied, or `507` if the room table is full.
+* The response is `400` if nothing was applied, or `507` if the room table or
+  the floor slots are full.
 
 How placement interacts with the rest of the room table:
 
-* **ESP telemetry never changes `x`, `y`, `has_coords`, or an app-set name.**
+* **ESP telemetry never changes `x`, `y`, `has_coords`, an app-set name, or a
+  floor the app assigned.** A node may send `"floor":N` with its telemetry: it is
+  used until the app places the node or sets its floor, then ignored.
 * You can place a room before its node has ever reported. The room then shows
   `reported:false` and is `stale` (`UNKNOWN`) until the first report arrives, and
   until then it counts as a stale room in `building_status`.
@@ -164,54 +206,74 @@ How placement interacts with the rest of the room table:
 
 `/api/status` and every SSE event now also carry:
 
-* `map_available`, which is always `true`.
-* `map_custom`, `map_bytes`, and `map_version` (the CRC32 / ETag). Re-download
-  the map when `map_version` changes.
+* `floors`: one summary per floor (same objects as `GET /api/floors`). Re-download
+  a floor's map when its `map_version` changes.
+* `floor_filter`: the `?floor=` value, or `null`. The filter only limits `rooms`;
+  the totals, `building_status`, `alert_floors` and `floors` always cover the
+  whole building.
+* `map_available` (always `true`), `map_floor`, `map_custom`, `map_bytes` and
+  `map_version`: the floor in `?floor=`, or floor 0 without a filter (what plain
+  `GET /api/map` serves). `max_floors`.
 * `layout_saved`, which is `false` while changes are not yet in flash.
-* Per room: `x` and `y` (`null` when the room is not placed), `has_coords`, and
-  `reported`.
+* Per room: `floor`, `x` and `y` (`null` when the room is not placed),
+  `has_coords`, and `reported`.
 
-Every room also carries `node_id` (string, `null` for legacy numeric nodes) and
-`temp_c` (number, `null` until a node reports a temperature).
+Every room also carries `id` (the node's string id, or the `room_id` as a string
+for legacy nodes), `node_id` (string, `null` for legacy numeric nodes),
+`ble_count` (same value as `people_count`), `temp_c` (number, `null` until a node
+reports a temperature) and `has_temp`. Rooms are sorted by floor, then `room_id`.
 
 The placement routes accept the node's string id too, for example
 `{"id":"node-a1b2c3","x":245.5,"y":380.0}`.
 
 ### Persistence (internal flash)
 
-The map and the room layout (`room_id`, app-set name, `x`, `y`) are saved to
-flash bank 2, sectors 6 and 7 (`0x081C0000`–`0x081FFFFF`). The linker script
-stops the firmware at 1792 KB so the firmware can never overlap that area.
+The floors (number, name, SVG) and the room layout (`room_id`, node id, floor,
+app-set name, `x`, `y`) are saved to flash bank 2, sectors 4–7
+(`0x08180000`–`0x081FFFFF`), as two alternating 256 KB images (sectors 4–5 and
+6–7). The linker script stops the firmware at 1536 KB so it can never overlap
+that area. All 6 floors at the full 24 KB fit in one image.
 
 * **When it saves:** 2 s after the last change (`PERSIST_DEBOUNCE_MS`), so a burst
-  of edits costs only one sector erase.
-* **Which sector:** saves alternate between the two sectors. Each image has a
-  magic number, a sequence number, and CRC32s on the header, the layout and the
-  SVG.
+  of edits costs only one save.
+* **Which image:** saves alternate between the two images. Each has a magic
+  number (`RGW2`), a sequence number, and CRC32s on the header, the floor table,
+  the layout and every SVG.
 * **Write order:** the payload is programmed and read back first. The 32-byte
   header word is written last, as the commit point. A power cut during a save
   leaves the previous image intact.
-* **Non-blocking:** the save never stalls the main loop. The erase runs in the
+* **Non-blocking:** the save never stalls the main loop. The erases run in the
   background on bank 2 while code runs from bank 1. Programming is 16 flash
   words (256-bit) per loop pass.
 * **Boot:** the newest valid image is restored. Reads run with ECC bus faults
   masked, so a corrupted word is detected rather than causing a reset loop.
+* **Upgrading from 1.0:** a single-map image from firmware 1.0 (sectors 6/7,
+  `RGW1`) is migrated once at boot: its map becomes floor 0's map and every
+  placed room goes on floor 0. It is then saved in the new format. A 1.0 map
+  over 24 KB cannot be migrated; the room placements still are.
 * **Status:** `GET /api/info` shows the save state, number of saves, errors and
   image sequence number.
 * **Turning it off:** build with `-DENABLE_FLASH_PERSIST=0` for RAM-only storage.
-  The map and layout are then lost on reset.
-* **Wear:** each save erases one 128 KB sector. Flash endurance is about 10k
-  cycles per sector, and the two sectors share the load.
+  Floors, maps and layout are then lost on reset.
+* **Wear:** each save erases two 128 KB sectors. Flash endurance is about 10k
+  cycles per sector, and the two images share the load.
+
+**RAM:** the SVGs live in a pool of `MAX_FLOORS + 1` buffers of 24 KB (168 KB of
+AXI SRAM). The spare buffer receives uploads, so a failed upload never touches
+the current map.
 
 ### Built-in editor
 
-`http://<ip>/` shows the floor plan with live room markers. You can:
+`http://<ip>/` shows one tab per floor (people count, red when the floor has
+an alert), a "FIRE ON FIRST FLOOR" style banner, and the selected floor's plan
+with live room markers. You can:
 
 * Drag a marker to move a room, or click a room card and then click the map to
-  place it.
+  place it. This also moves the room to the floor being shown.
 * **Save layout** sends all your moves in one `POST /api/rooms/locations`.
-* **Upload SVG** sends a file to `POST /api/map`.
-* **Default map** reverts to the built-in plan.
+* **Upload SVG** sends a file to `POST /api/map?floor=N` for the floor shown.
+* **Placeholder map** reverts that floor to its placeholder plan.
+* **+ Floor**, **Rename floor**, **Delete floor** manage the floors.
 
 ## Quick test without ESPs
 
@@ -219,7 +281,10 @@ stops the firmware at 1792 KB so the firmware can never overlap that area.
 python3 tools/sim_esp_nodes.py --discover
 python3 tools/sim_esp_nodes.py 192.168.1.37 --fire node-a1b2c3
 python3 tools/sim_esp_nodes.py 192.168.1.37 --legacy       # old room_id format
+python3 tools/sim_esp_nodes.py 192.168.1.37 --floors       # nodes announce floors 0, 0, 1, -1
 curl -s http://192.168.1.37/api/status | jq
+curl -s 'http://192.168.1.37/api/status?floor=1' | jq '.rooms'
+curl -s http://192.168.1.37/api/floors | jq
 curl -N http://192.168.1.37/api/events
 echo '{"v":1,"id":"node-a1b2c3","ble_count":2,"sensors":{"temp_c":21.4}}' | nc -u -w1 192.168.1.37 5005
 ```
@@ -247,7 +312,7 @@ echo '{"v":1,"id":"node-a1b2c3","ble_count":2,"sensors":{"temp_c":21.4}}' | nc -
 |---------|----------|---------------|
 | `0x30000000` (1 KB) | ETH RX/TX DMA descriptors | Device, shareable, non-cacheable |
 | `0x30000400`–`0x30006580` | 12 × 1536 B RX buffers + 4 × 1536 B TX buffers | Normal, non-cacheable (32 KB region) |
-| AXI SRAM `0x24000000` | everything else, including the LwIP heap and the 2 × 48 KB SVG buffers | cacheable (write-back) |
+| AXI SRAM `0x24000000` | everything else, including the LwIP heap and the 7 × 24 KB floor-plan SVG buffers | cacheable (write-back) |
 | Flash `0x081C0000`–`0x081FFFFF` | saved map + layout (2 × 128 KB sectors) | not used by the firmware image |
 
 RX is zero-copy: DMA buffers are wrapped in `pbuf_custom`. TX copies each frame

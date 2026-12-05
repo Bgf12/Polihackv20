@@ -15,7 +15,7 @@
 #define GATEWAY_HOSTNAME          "roomgw"     /* DHCP hostname + mDNS name -> roomgw.local */
 #endif
 #ifndef GATEWAY_FW_VERSION
-#define GATEWAY_FW_VERSION        "1.0.0"
+#define GATEWAY_FW_VERSION        "1.1.0"
 #endif
 
 /* ------------------------------------------------------------------------- */
@@ -93,7 +93,7 @@
 #define HTTP_RX_BUF_SIZE          6144         /* max request (headers + body); /api/map streams past this */
 #endif
 #ifndef HTTP_TX_BUF_SIZE
-#define HTTP_TX_BUF_SIZE          14336        /* max buffered response; map + page are streamed */
+#define HTTP_TX_BUF_SIZE          18432        /* max buffered response (full /api/status); map + page are streamed */
 #endif
 #ifndef HTTP_IDLE_TIMEOUT_MS
 #define HTTP_IDLE_TIMEOUT_MS      15000u       /* close idle keep-alive connections */
@@ -106,17 +106,34 @@
 #endif
 
 /* ------------------------------------------------------------------------- */
-/* Floor-plan map (SVG) + node coordinates                                   */
+/* Floors: per-floor floor-plan SVG + node coordinates                       */
 /* ------------------------------------------------------------------------- */
-#ifndef MAP_SVG_MAX_BYTES
-#define MAP_SVG_MAX_BYTES         (48u * 1024u) /* max uploaded SVG size; 2 RAM copies in AXI SRAM */
+#ifndef MAX_FLOORS
+#define MAX_FLOORS                6            /* floor slots (Ground, 1, 2, basement ...), max 8 */
+#endif
+#ifndef MAP_FLOOR_SVG_MAX_BYTES
+#define MAP_FLOOR_SVG_MAX_BYTES   (24u * 1024u) /* max SVG per floor; (MAX_FLOORS+1) RAM buffers in AXI SRAM */
+#endif
+#ifndef FLOOR_NAME_MAX
+#define FLOOR_NAME_MAX            23           /* bytes, excluding NUL (char floor_name[24]) */
+#endif
+#ifndef FLOOR_NUMBER_MIN
+#define FLOOR_NUMBER_MIN          (-10)        /* lowest accepted floor number (basements) */
+#endif
+#ifndef FLOOR_NUMBER_MAX
+#define FLOOR_NUMBER_MAX          99
 #endif
 #ifndef MAP_COORD_LIMIT
 #define MAP_COORD_LIMIT           100000.0f    /* |x|,|y| above this are rejected */
 #endif
+/* Old name of the per-floor limit, kept for existing build flags. */
+#ifdef MAP_SVG_MAX_BYTES
+#undef  MAP_FLOOR_SVG_MAX_BYTES
+#define MAP_FLOOR_SVG_MAX_BYTES   MAP_SVG_MAX_BYTES
+#endif
 
 /* ------------------------------------------------------------------------- */
-/* Flash persistence (SVG + room layout)                                      */
+/* Flash persistence (floors, SVGs, room layout)                              */
 /* ------------------------------------------------------------------------- */
 #ifndef ENABLE_FLASH_PERSIST
 #define ENABLE_FLASH_PERSIST      1            /* 0 = RAM only, lost on reset */
@@ -124,14 +141,18 @@
 #ifndef PERSIST_DEBOUNCE_MS
 #define PERSIST_DEBOUNCE_MS       2000u        /* coalesce bursts of edits into one save */
 #endif
-/* Two 128 KB sectors at the top of flash bank 2 (0x081C0000 / 0x081E0000),
- * written alternately so a power cut during a save never loses the last
- * good copy. The linker script keeps the firmware out of this area. */
+/* Two images of PERSIST_SECTORS_PER_IMAGE x 128 KB at the top of flash bank 2,
+ * written alternately so a power cut during a save never loses the last good
+ * copy. Defaults: image A = sectors 4-5 (0x08180000), image B = sectors 6-7
+ * (0x081C0000). The linker script keeps the firmware below 0x08180000. */
+#ifndef PERSIST_SECTORS_PER_IMAGE
+#define PERSIST_SECTORS_PER_IMAGE 2
+#endif
 #ifndef PERSIST_SECTOR_A
-#define PERSIST_SECTOR_A          6
+#define PERSIST_SECTOR_A          4            /* first sector of image A */
 #endif
 #ifndef PERSIST_SECTOR_B
-#define PERSIST_SECTOR_B          7
+#define PERSIST_SECTOR_B          6            /* first sector of image B */
 #endif
 
 /* ------------------------------------------------------------------------- */

@@ -11,6 +11,7 @@
 #include "app_config.h"
 #include "debug_log.h"
 #include "ethernetif.h"
+#include "json_mini.h"
 #include "map_store.h"
 #include "persist.h"
 #include "room_state.h"
@@ -291,6 +292,7 @@ typedef struct {
     uint32_t        last_activity;
     uint32_t        sse_last_counter;
     uint32_t        sse_last_push;
+    int             sse_floor;  /* ROOM_FLOOR_ALL or the ?floor= filter */
     size_t          rx_len;
     size_t          tx_len;
     size_t          tx_off;
@@ -320,6 +322,8 @@ static const char SVG_HEADERS[] =
 
 static void http_close(http_conn_t *c, bool abort_conn);
 static void http_process(http_conn_t *c);
+static size_t upload_feed(http_conn_t *c, const char *data, size_t n);
+static void send_100_continue(http_conn_t *c);
 
 static int count_sse(void)
 {
@@ -429,10 +433,11 @@ static void http_respond_stream(http_conn_t *c, int code, const char *reason, co
 }
 
 /* Build a complete response (header + body) into c->tx and start sending. */
-static void http_respond(http_conn_t *c, int code, const char *reason, const char *ctype,
-                         const char *body, size_t body_len, bool head_only)
+static void http_respond_ex(http_conn_t *c, int code, const char *reason, const char *ctype,
+                            const char *cache, const char *extra,
+                            const char *body, size_t body_len, bool head_only)
 {
-    int h = http_header(c, code, reason, ctype, body_len, "no-store", "");
+    int h = http_header(c, code, reason, ctype, body_len, cache, extra);
     if (h < 0 || (size_t)h + body_len > sizeof c->tx) {
         static const char err500[] =
             "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
@@ -454,20 +459,30 @@ static void http_respond(http_conn_t *c, int code, const char *reason, const cha
     http_send(c);
 }
 
+static void http_respond(http_conn_t *c, int code, const char *reason, const char *ctype,
+                         const char *body, size_t body_len, bool head_only)
+{
+    http_respond_ex(c, code, reason, ctype, "no-store", "", body, body_len, head_only);
+}
+
 static void http_respond_json(http_conn_t *c, int code, const char *reason, const char *json, bool head)
 {
     http_respond(c, code, reason, "application/json", json, strlen(json), head);
 }
 
-/* Map fields added to every /api/status snapshot and SSE event. */
-static const char *status_extra(void)
+/* Map fields added to every /api/status snapshot and SSE event: they
+ * describe the requested floor, or the default floor (what plain /api/map
+ * serves). Per-floor details are in "floors". */
+static const char *status_extra(int floor_filter)
 {
-    static char buf[160];
+    static char buf[200];
+    int         fl = floor_filter == ROOM_FLOOR_ALL ? map_store_default_floor() : floor_filter;
+    const floor_info_t *f = map_store_floor(fl);
     snprintf(buf, sizeof buf,
-             "\"map_available\":true,\"map_custom\":%s,\"map_bytes\":%lu,"
-             "\"map_version\":\"%08lx\",\"layout_saved\":%s,",
-             map_store_is_custom() ? "true" : "false", (unsigned long)map_store_bytes(),
-             (unsigned long)map_store_crc(), persist_pending() ? "false" : "true");
+             "\"map_available\":true,\"map_floor\":%d,\"map_custom\":%s,\"map_bytes\":%lu,"
+             "\"map_version\":\"%08lx\",\"max_floors\":%d,\"layout_saved\":%s,",
+             fl, (f && f->has_custom_map) ? "true" : "false", (unsigned long)map_store_bytes(fl),
+             (unsigned long)map_store_crc(fl), MAX_FLOORS, persist_pending() ? "false" : "true");
     return buf;
 }
 
@@ -476,7 +491,8 @@ static void sse_push(http_conn_t *c, uint32_t now)
 {
     static const char pre[] = "event: status\ndata: ";
     size_t            pl    = sizeof pre - 1;
-    int n = room_state_to_json(c->tx + pl, sizeof c->tx - pl - 2, now, now, status_extra());
+    int n = room_state_to_json(c->tx + pl, sizeof c->tx - pl - 2, now, now,
+                               status_extra(c->sse_floor), c->sse_floor);
     if (n < 0) {
         return;
     }
@@ -529,15 +545,31 @@ static bool str_ieq_prefix(const char *s, const char *prefix)
     return true;
 }
 
-static bool query_u32(const char *query, const char *key, uint32_t *out)
+static int hexval(char c)
+{
+    return (c >= '0' && c <= '9') ? c - '0' : (c >= 'a' && c <= 'f') ? c - 'a' + 10 :
+           (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
+}
+
+/* Value of key in a query string, URL-decoded ('+' and %XX). */
+static bool query_get(const char *query, const char *key, char *out, size_t cap)
 {
     size_t kl = strlen(key);
     for (const char *q = query; q && *q; ) {
-        if (strncmp(q, key, kl) == 0 && q[kl] == '=') {
-            char *end;
-            unsigned long v = strtoul(q + kl + 1, &end, 10);
-            if (end == q + kl + 1) return false;
-            *out = (uint32_t)v;
+        if (strncmp(q, key, kl) == 0 && (q[kl] == '=' || q[kl] == '&' || q[kl] == '\0')) {
+            const char *v = q[kl] == '=' ? q + kl + 1 : q + kl;
+            size_t      n = 0;
+            while (*v != '\0' && *v != '&' && n + 1 < cap) {
+                char ch = *v++;
+                if (ch == '+') {
+                    ch = ' ';
+                } else if (ch == '%' && hexval(v[0]) >= 0 && hexval(v[1]) >= 0) {
+                    ch = (char)(hexval(v[0]) * 16 + hexval(v[1]));
+                    v += 2;
+                }
+                out[n++] = ch;
+            }
+            out[n] = '\0';
             return true;
         }
         q = strchr(q, '&');
@@ -546,24 +578,245 @@ static bool query_u32(const char *query, const char *key, uint32_t *out)
     return false;
 }
 
+/* Strict decimal integer (optional '-'), whole string. */
+static bool parse_int(const char *s, long lo, long hi, long *out)
+{
+    bool neg = *s == '-';
+    long v   = 0;
+    if (neg) s++;
+    if (*s == '\0') return false;
+    for (; *s; s++) {
+        if (*s < '0' || *s > '9' || v > 100000000L) return false;
+        v = v * 10 + (*s - '0');
+    }
+    if (neg) v = -v;
+    if (v < lo || v > hi) return false;
+    *out = v;
+    return true;
+}
+
+static bool query_u32(const char *query, const char *key, uint32_t *out)
+{
+    char buf[16];
+    long v;
+    if (!query_get(query, key, buf, sizeof buf) || !parse_int(buf, 0, 0x7FFFFFFFL, &v)) return false;
+    *out = (uint32_t)v;
+    return true;
+}
+
+/* ?floor=N: 0 = absent, 1 = valid number, -1 = present but not a valid floor. */
+static int query_floor(const char *query, int *floor)
+{
+    char buf[16];
+    long v;
+    if (!query_get(query, "floor", buf, sizeof buf)) return 0;
+    if (!parse_int(buf, FLOOR_NUMBER_MIN, FLOOR_NUMBER_MAX, &v)) return -1;
+    *floor = (int)v;
+    return 1;
+}
+
+/* "/api/floors/<N>" + rest ("" or "/map"). false if not that shape;
+ * *ok=false if N is not a valid floor number. */
+static bool path_floor(const char *path, int *floor, const char **rest, bool *ok)
+{
+    static const char pre[] = "/api/floors/";
+    char num[8];
+    size_t n = 0;
+    long v;
+    if (strncmp(path, pre, sizeof pre - 1) != 0) return false;
+    const char *p = path + sizeof pre - 1;
+    while (p[n] != '\0' && p[n] != '/' && n + 1 < sizeof num) {
+        num[n] = p[n];
+        n++;
+    }
+    if (n == 0 || (p[n] != '\0' && p[n] != '/')) return false;
+    num[n] = '\0';
+    *rest  = p + n;
+    *ok    = parse_int(num, FLOOR_NUMBER_MIN, FLOOR_NUMBER_MAX, &v);
+    *floor = *ok ? (int)v : 0;
+    return true;
+}
+
 /* ---- Map upload (body streamed straight into map_store) ------------------ */
+
+/* "...,"floor_info":{...}}" closing for floor responses. */
+static int append_floor_info(int n, int floor, uint32_t now)
+{
+    if (n <= 0 || (size_t)n + 16 >= sizeof s_body) return n;
+    memcpy(s_body + n, ",\"floor_info\":", 14);
+    int k = room_state_floor_json(floor, s_body + n + 14, sizeof s_body - (size_t)n - 16, now);
+    if (k > 0) n += 14 + k;
+    s_body[n++] = '}';
+    s_body[n]   = '\0';
+    return n;
+}
 
 static void upload_complete(http_conn_t *c)
 {
+    int floor = 0;
     c->upload = false;
-    map_err_t e = map_store_upload_finish();
+    map_err_t e = map_store_upload_finish(&floor);
     if (e == MAP_OK) {
-        snprintf(s_body, sizeof s_body,
-                 "{\"status\":\"ok\",\"ok\":true,\"bytes_stored\":%lu,\"map_version\":\"%08lx\","
-                 "\"persisted\":%s}",
-                 (unsigned long)map_store_bytes(), (unsigned long)map_store_crc(),
-                 ENABLE_FLASH_PERSIST ? "\"pending\"" : "false");
+        int n = snprintf(s_body, sizeof s_body,
+                         "{\"status\":\"ok\",\"ok\":true,\"floor\":%d,\"bytes_stored\":%lu,"
+                         "\"map_version\":\"%08lx\",\"persisted\":%s",
+                         floor, (unsigned long)map_store_bytes(floor), (unsigned long)map_store_crc(floor),
+                         ENABLE_FLASH_PERSIST ? "\"pending\"" : "false");
+        n = append_floor_info(n, floor, HAL_GetTick());
         http_respond_json(c, 200, "OK", s_body, false);
     } else {
-        snprintf(s_body, sizeof s_body, "{\"status\":\"error\",\"ok\":false,\"error\":\"%s\"}",
-                 map_store_err_str(e));
-        http_respond_json(c, e == MAP_ERR_NOT_SVG ? 415 : 400,
-                          e == MAP_ERR_NOT_SVG ? "Unsupported Media Type" : "Bad Request", s_body, false);
+        snprintf(s_body, sizeof s_body, "{\"status\":\"error\",\"ok\":false,\"floor\":%d,\"error\":\"%s\"}",
+                 floor, map_store_err_str(e));
+        if (e == MAP_ERR_NOT_SVG) {
+            http_respond_json(c, 415, "Unsupported Media Type", s_body, false);
+        } else if (e == MAP_ERR_NO_SLOT) {
+            http_respond_json(c, 507, "Insufficient Storage", s_body, false);
+        } else {
+            http_respond_json(c, 400, "Bad Request", s_body, false);
+        }
+    }
+}
+
+/* GET/HEAD the SVG of one floor (uploaded, built-in or generated). */
+static void serve_map(http_conn_t *c, int floor, bool head, const char *if_none_match)
+{
+    map_view_t v;
+    char       etag[16], extra[sizeof SVG_HEADERS + 64];
+    if (!map_store_acquire(floor, &v)) {
+        snprintf(s_body, sizeof s_body, "{\"ok\":false,\"error\":\"unknown floor\",\"floor\":%d}", floor);
+        http_respond_json(c, 404, "Not Found", s_body, head);
+        return;
+    }
+    snprintf(etag, sizeof etag, "\"%08lx\"", (unsigned long)map_store_crc(floor));
+    snprintf(extra, sizeof extra, "ETag: %s\r\nX-Floor: %d\r\n%s", etag, floor, SVG_HEADERS);
+    if (if_none_match[0] != '\0' && strstr(if_none_match, etag) != NULL) {
+        size_t len = map_store_bytes(floor);
+        map_store_release(&v);
+        /* 304: headers only (Content-Length describes the 200 body). */
+        int h = http_header(c, 304, "Not Modified", "image/svg+xml; charset=utf-8", len, "no-cache", extra);
+        c->tx_len = (h > 0 && (size_t)h < sizeof c->tx) ? (size_t)h : 0;
+        c->tx_off = 0;
+        if (!c->keep_alive) c->close_after = true;
+        http_send(c);
+    } else if (v.len == 0) {
+        /* no uploaded plan: generated placeholder showing the floor number */
+        const floor_info_t *f = map_store_floor(floor);
+        int n = map_store_fallback_svg(floor, f->name, s_body, sizeof s_body);
+        http_respond_ex(c, 200, "OK", "image/svg+xml; charset=utf-8", "no-cache", extra,
+                        s_body, n > 0 ? (size_t)n : 0u, head);
+    } else {
+        http_respond_stream(c, 200, "OK", "image/svg+xml; charset=utf-8", "no-cache", extra, &v, head);
+    }
+}
+
+/* POST/PUT a floor's SVG: the body may be far larger than rx, so it is
+ * streamed into map_store. @return request bytes consumed. */
+static size_t start_upload(http_conn_t *c, int floor, const char *name, bool has_length,
+                           size_t content_length, size_t hdr_len, bool expect_100)
+{
+    map_err_t e = has_length ? map_store_upload_begin(floor, name, content_length) : MAP_ERR_EMPTY;
+    if (e != MAP_OK) {
+        c->keep_alive = false;
+        c->rx_len     = 0;
+        switch (e) {
+        case MAP_ERR_TOO_LARGE:
+            snprintf(s_body, sizeof s_body,
+                     "{\"status\":\"error\",\"ok\":false,\"floor\":%d,\"error\":\"SVG too large\",\"max_bytes\":%lu}",
+                     floor, (unsigned long)MAP_FLOOR_SVG_MAX_BYTES);
+            http_respond_json(c, 413, "Payload Too Large", s_body, false);
+            break;
+        case MAP_ERR_BUSY:
+            http_respond_json(c, 503, "Service Unavailable",
+                              "{\"status\":\"error\",\"ok\":false,\"error\":\"map store busy, retry in a few seconds\"}", false);
+            break;
+        case MAP_ERR_NO_SLOT:
+            snprintf(s_body, sizeof s_body,
+                     "{\"status\":\"error\",\"ok\":false,\"floor\":%d,\"error\":\"%s\",\"max_floors\":%d}",
+                     floor, map_store_err_str(e), MAX_FLOORS);
+            http_respond_json(c, 507, "Insufficient Storage", s_body, false);
+            break;
+        case MAP_ERR_EMPTY:
+            http_respond_json(c, has_length ? 400 : 411, has_length ? "Bad Request" : "Length Required",
+                              "{\"status\":\"error\",\"ok\":false,\"error\":\"empty body\"}", false);
+            break;
+        default:
+            snprintf(s_body, sizeof s_body, "{\"status\":\"error\",\"ok\":false,\"error\":\"%s\"}",
+                     map_store_err_str(e));
+            http_respond_json(c, 400, "Bad Request", s_body, false);
+            break;
+        }
+        return 1;
+    }
+    c->upload      = true;
+    c->upload_left = content_length;
+    log_printf("[map] receiving %lu byte SVG for floor %d from %s\r\n", (unsigned long)content_length,
+               floor, ipaddr_ntoa(&c->pcb->remote_ip));
+    size_t taken = upload_feed(c, c->rx + hdr_len, c->rx_len - hdr_len);
+    if (c->upload_left == 0) {
+        upload_complete(c);
+    } else if (expect_100) {
+        send_100_continue(c);
+    }
+    return hdr_len + taken;
+}
+
+/* {"floor_name":"..."} (or "name") for POST/PUT /api/floors/<N>. */
+static void floor_upsert(http_conn_t *c, int floor, const char *body, size_t len, uint32_t now)
+{
+    jm_iter_t  it;
+    jm_value_t v;
+    char       key[16], name[FLOOR_NAME_MAX * 2 + 1];
+    bool       has_name = false;
+    map_err_t  e = MAP_OK;
+
+    if (len > 0) {
+        if (!jm_obj_begin(&it, body, len)) {
+            http_respond_json(c, 400, "Bad Request", "{\"ok\":false,\"error\":\"expected a JSON object\"}", false);
+            return;
+        }
+        while (jm_obj_next(&it, key, sizeof key, &v, name, sizeof name)) {
+            if ((strcmp(key, "floor_name") == 0 || strcmp(key, "name") == 0) && v.type == JM_STRING) {
+                has_name = true;
+                break;
+            }
+        }
+        if (it.error && !has_name) {
+            http_respond_json(c, 400, "Bad Request", "{\"ok\":false,\"error\":\"malformed JSON\"}", false);
+            return;
+        }
+    }
+    if (map_store_floor_ensure(floor, &e) < 0) {
+        snprintf(s_body, sizeof s_body, "{\"ok\":false,\"error\":\"%s\",\"max_floors\":%d}",
+                 map_store_err_str(e), MAX_FLOORS);
+        http_respond_json(c, e == MAP_ERR_NO_SLOT ? 507 : 400,
+                          e == MAP_ERR_NO_SLOT ? "Insufficient Storage" : "Bad Request", s_body, false);
+        return;
+    }
+    if (has_name) {
+        map_store_floor_rename(floor, name);
+    }
+    int n = snprintf(s_body, sizeof s_body, "{\"ok\":true,\"floor\":%d", floor);
+    n = append_floor_info(n, floor, now);
+    http_respond_json(c, 200, "OK", s_body, false);
+}
+
+static void floor_delete(http_conn_t *c, int floor)
+{
+    int nodes = room_state_floor_node_count(floor);
+    if (map_store_floor(floor) == NULL) {
+        http_respond_json(c, 404, "Not Found", "{\"ok\":false,\"error\":\"unknown floor\"}", false);
+    } else if (nodes > 0) {
+        snprintf(s_body, sizeof s_body,
+                 "{\"ok\":false,\"error\":\"floor still has %d node(s): move or remove them first\"}", nodes);
+        http_respond_json(c, 409, "Conflict", s_body, false);
+    } else {
+        map_err_t e = map_store_floor_remove(floor);
+        if (e == MAP_OK) {
+            http_respond_json(c, 200, "OK", "{\"ok\":true}", false);
+        } else {
+            snprintf(s_body, sizeof s_body, "{\"ok\":false,\"error\":\"%s\"}", map_store_err_str(e));
+            http_respond_json(c, 409, "Conflict", s_body, false);
+        }
     }
 }
 
@@ -655,8 +908,8 @@ static size_t http_handle_one(http_conn_t *c)
     size_t hdr_len = (size_t)(hdr_end - c->rx) + 4;
 
     /* Request line: METHOD SP PATH SP VERSION */
-    char method[8] = {0}, target[128] = {0}, version[10] = {0};
-    if (sscanf(c->rx, "%7s %127s %9s", method, target, version) != 3) {
+    char method[8] = {0}, target[192] = {0}, version[10] = {0};
+    if (sscanf(c->rx, "%7s %191s %9s", method, target, version) != 3) {
         c->keep_alive = false;
         c->rx_len     = 0;
         http_respond_json(c, 400, "Bad Request", "{\"ok\":false,\"error\":\"bad request line\"}", false);
@@ -715,37 +968,33 @@ static size_t http_handle_one(http_conn_t *c)
         return 1;
     }
 
-    /* ---- POST/PUT /api/map: body may be far larger than rx, stream it ---- */
-    if ((is_post || is_put) && strcmp(target, "/api/map") == 0) {
-        map_err_t e = has_length ? map_store_upload_begin(content_length) : MAP_ERR_EMPTY;
-        if (e != MAP_OK) {
-            c->keep_alive = false;
-            c->rx_len     = 0;
-            if (e == MAP_ERR_TOO_LARGE) {
-                snprintf(s_body, sizeof s_body,
-                         "{\"status\":\"error\",\"ok\":false,\"error\":\"SVG too large\",\"max_bytes\":%lu}",
-                         (unsigned long)MAP_SVG_MAX_BYTES);
-                http_respond_json(c, 413, "Payload Too Large", s_body, false);
-            } else if (e == MAP_ERR_BUSY) {
-                http_respond_json(c, 503, "Service Unavailable",
-                                  "{\"status\":\"error\",\"ok\":false,\"error\":\"map store busy, retry in a few seconds\"}", false);
-            } else {
-                http_respond_json(c, has_length ? 400 : 411, has_length ? "Bad Request" : "Length Required",
-                                  "{\"status\":\"error\",\"ok\":false,\"error\":\"empty body\"}", false);
-            }
-            return 1;
-        }
-        c->upload      = true;
-        c->upload_left = content_length;
-        log_printf("[map] receiving %lu byte SVG from %s\r\n", (unsigned long)content_length,
-                   ipaddr_ntoa(&c->pcb->remote_ip));
-        size_t taken = upload_feed(c, c->rx + hdr_len, c->rx_len - hdr_len);
-        if (c->upload_left == 0) {
-            upload_complete(c);
-        } else if (expect_100) {
-            send_100_continue(c);
-        }
-        return hdr_len + taken;
+    /* Floor addressing: /api/floors/<N>[/map] or ?floor=<N> */
+    int         floor     = 0;
+    const char *frest     = "";
+    bool        floor_ok  = true;
+    bool        is_fpath  = path_floor(target, &floor, &frest, &floor_ok);
+    bool        is_map    = strcmp(target, "/api/map") == 0 || (is_fpath && strcmp(frest, "/map") == 0);
+    if (is_map && !is_fpath) {
+        int q = query_floor(query, &floor);
+        floor_ok = q >= 0;
+        if (q == 0) floor = map_store_default_floor();
+    }
+    if ((is_fpath || is_map) && !floor_ok) {
+        c->keep_alive = false;
+        c->rx_len     = 0;
+        snprintf(s_body, sizeof s_body,
+                 "{\"ok\":false,\"error\":\"floor must be an integer from %d to %d\"}",
+                 FLOOR_NUMBER_MIN, FLOOR_NUMBER_MAX);
+        http_respond_json(c, 400, "Bad Request", s_body, is_head);
+        return 1;
+    }
+
+    /* ---- POST/PUT a floor map: body may be far larger than rx, stream it ---- */
+    if ((is_post || is_put) && is_map) {
+        char name[FLOOR_NAME_MAX * 3 + 1];
+        bool has_name = query_get(query, "name", name, sizeof name);
+        return start_upload(c, floor, has_name ? name : NULL, has_length, content_length,
+                            hdr_len, expect_100);
     }
 
     if (content_length > HTTP_RX_BUF_SIZE - hdr_len) {
@@ -771,29 +1020,32 @@ static size_t http_handle_one(http_conn_t *c)
     } else if ((is_get || is_head) && (strcmp(target, "/") == 0 || strcmp(target, "/index.html") == 0)) {
         map_view_t v = {.data = WEB_INDEX_HTML, .len = sizeof WEB_INDEX_HTML - 1, .ref = -1};
         http_respond_stream(c, 200, "OK", "text/html; charset=utf-8", "no-cache", "", &v, is_head);
-    } else if ((is_get || is_head) && strcmp(target, "/api/map") == 0) {
-        map_view_t v;
-        char       etag[16], extra[sizeof SVG_HEADERS + 40];
-        map_store_acquire(&v);
-        snprintf(etag, sizeof etag, "\"%08lx\"", (unsigned long)map_store_crc());
-        snprintf(extra, sizeof extra, "ETag: %s\r\n%s", etag, SVG_HEADERS);
-        if (if_none_match[0] != '\0' && strstr(if_none_match, etag) != NULL) {
-            size_t len = v.len;
-            map_store_release(&v);
-            /* 304: headers only (Content-Length describes the 200 body). */
-            int h = http_header(c, 304, "Not Modified", "image/svg+xml; charset=utf-8", len, "no-cache", extra);
-            c->tx_len = (h > 0 && (size_t)h < sizeof c->tx) ? (size_t)h : 0;
-            c->tx_off = 0;
-            if (!c->keep_alive) c->close_after = true;
-            http_send(c);
+    } else if ((is_get || is_head) && is_map) {
+        serve_map(c, floor, is_head, if_none_match);
+    } else if (is_del && is_map) {
+        if (map_store_reset_default(floor) != MAP_OK) {
+            http_respond_json(c, 404, "Not Found", "{\"ok\":false,\"error\":\"unknown floor\"}", false);
         } else {
-            http_respond_stream(c, 200, "OK", "image/svg+xml; charset=utf-8", "no-cache", extra, &v, is_head);
+            snprintf(s_body, sizeof s_body,
+                     "{\"status\":\"ok\",\"ok\":true,\"floor\":%d,\"bytes_stored\":%lu,\"map_custom\":false}",
+                     floor, (unsigned long)map_store_bytes(floor));
+            http_respond_json(c, 200, "OK", s_body, false);
         }
-    } else if (is_del && strcmp(target, "/api/map") == 0) {
-        map_store_reset_default();
-        snprintf(s_body, sizeof s_body, "{\"status\":\"ok\",\"ok\":true,\"bytes_stored\":%lu,\"map_custom\":false}",
-                 (unsigned long)map_store_bytes());
-        http_respond_json(c, 200, "OK", s_body, false);
+    } else if ((is_get || is_head) && strcmp(target, "/api/floors") == 0) {
+        int n = room_state_floors_json(s_body, sizeof s_body, now);
+        http_respond(c, n > 0 ? 200 : 500, n > 0 ? "OK" : "Internal Server Error", "application/json",
+                     s_body, n > 0 ? (size_t)n : 0u, is_head);
+    } else if (is_fpath && frest[0] == '\0' && (is_get || is_head)) {
+        int n = room_state_floor_json(floor, s_body, sizeof s_body, now);
+        if (n > 0) {
+            http_respond(c, 200, "OK", "application/json", s_body, (size_t)n, is_head);
+        } else {
+            http_respond_json(c, 404, "Not Found", "{\"ok\":false,\"error\":\"unknown floor\"}", is_head);
+        }
+    } else if (is_fpath && frest[0] == '\0' && (is_post || is_put)) {
+        floor_upsert(c, floor, body, content_length, now);
+    } else if (is_fpath && frest[0] == '\0' && is_del) {
+        floor_delete(c, floor);
     } else if ((is_post || is_put) &&
                (strcmp(target, "/api/room/location") == 0 || strcmp(target, "/api/rooms/locations") == 0 ||
                 path_room_location(target, &loc_id))) {
@@ -804,31 +1056,47 @@ static size_t http_handle_one(http_conn_t *c)
                        ipaddr_ntoa(&c->pcb->remote_ip));
         }
         respond_location(c, &res, now);
-    } else if ((is_get || is_head) && (strcmp(target, "/api/status") == 0 || strcmp(target, "/api/rooms") == 0)) {
-        int n = room_state_to_json(s_body, sizeof s_body, now, now, status_extra());
-        if (n < 0) {
-            http_respond_json(c, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"snapshot too large\"}", is_head);
+    } else if ((is_get || is_head) &&
+               (strcmp(target, "/api/status") == 0 || strcmp(target, "/api/rooms") == 0 ||
+                strcmp(target, "/api/events") == 0)) {
+        int ff = ROOM_FLOOR_ALL, q = query_floor(query, &ff);
+        if (q < 0) {
+            http_respond_json(c, 400, "Bad Request", "{\"ok\":false,\"error\":\"invalid floor\"}", is_head);
+        } else if (q > 0 && map_store_floor(ff) == NULL) {
+            http_respond_json(c, 404, "Not Found", "{\"ok\":false,\"error\":\"unknown floor\"}", is_head);
+        } else if (strcmp(target, "/api/events") == 0) {
+            if (is_head) {
+                http_respond_json(c, 405, "Method Not Allowed", "{\"ok\":false,\"error\":\"use GET\"}", true);
+            } else if (count_sse() >= HTTP_MAX_SSE_CLIENTS) {
+                c->keep_alive = false;
+                http_respond_json(c, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"too many event streams\"}", false);
+            } else {
+                c->rx_len    = 0;
+                c->sse_floor = ff;
+                sse_start(c, now);
+                return 1;
+            }
         } else {
-            http_respond(c, 200, "OK", "application/json", s_body, (size_t)n, is_head);
-        }
-    } else if (is_get && strcmp(target, "/api/events") == 0) {
-        if (count_sse() >= HTTP_MAX_SSE_CLIENTS) {
-            c->keep_alive = false;
-            http_respond_json(c, 503, "Service Unavailable", "{\"ok\":false,\"error\":\"too many event streams\"}", false);
-        } else {
-            c->rx_len = 0;
-            sse_start(c, now);
-            return 1;
+            int n = room_state_to_json(s_body, sizeof s_body, now, now, status_extra(ff), ff);
+            if (n < 0) {
+                http_respond_json(c, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"snapshot too large\"}", is_head);
+            } else {
+                http_respond(c, 200, "OK", "application/json", s_body, (size_t)n, is_head);
+            }
         }
     } else if ((is_get || is_head) && strcmp(target, "/api/info") == 0) {
         int n = info_json(s_body, sizeof s_body, now);
         if (n > 1 && (size_t)n < sizeof s_body) {
             n--; /* reopen the object to append map + persistence info */
+            int df = map_store_default_floor();
+            const floor_info_t *f = map_store_floor(df);
             n += snprintf(s_body + n, sizeof s_body - (size_t)n,
-                          ",\"map\":{\"path\":\"/api/map\",\"custom\":%s,\"bytes\":%lu,\"max_bytes\":%lu,"
-                          "\"version\":\"%08lx\"},\"persist\":",
-                          map_store_is_custom() ? "true" : "false", (unsigned long)map_store_bytes(),
-                          (unsigned long)MAP_SVG_MAX_BYTES, (unsigned long)map_store_crc());
+                          ",\"map\":{\"path\":\"/api/map\",\"floors\":\"/api/floors\",\"max_floors\":%d,"
+                          "\"floor_count\":%d,\"default_floor\":%d,\"custom\":%s,\"bytes\":%lu,"
+                          "\"max_bytes\":%lu,\"version\":\"%08lx\"},\"persist\":",
+                          MAX_FLOORS, map_store_floor_count(), df, (f && f->has_custom_map) ? "true" : "false",
+                          (unsigned long)map_store_bytes(df), (unsigned long)MAP_FLOOR_SVG_MAX_BYTES,
+                          (unsigned long)map_store_crc(df));
             if ((size_t)n < sizeof s_body) {
                 int k = persist_info_json(s_body + n, sizeof s_body - (size_t)n);
                 if (k > 0) n += k;
@@ -1058,6 +1326,7 @@ static err_t http_accept_cb(void *arg, struct tcp_pcb *newpcb, err_t err)
     c->last_activity    = HAL_GetTick();
     c->sse_last_counter = 0;
     c->sse_last_push    = 0;
+    c->sse_floor        = ROOM_FLOOR_ALL;
 
     tcp_setprio(newpcb, TCP_PRIO_NORMAL);
     tcp_nagle_disable(newpcb); /* low latency for small JSON replies */

@@ -6,6 +6,7 @@
 
 #include "debug_log.h"
 #include "json_mini.h"
+#include "map_store.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -15,7 +16,8 @@ static room_t   s_rooms[ROOM_MAX_ROOMS];
 static uint32_t s_change_counter;
 static uint32_t s_layout_counter;
 
-_Static_assert(sizeof(room_layout_rec_t) == 48, "room_layout_rec_t is a flash format");
+_Static_assert(sizeof(room_layout_rec_t) == 80, "room_layout_rec_t is a flash format");
+_Static_assert(ROOM_NAME_MAX <= 32 && ROOM_NODE_ID_MAX <= 24, "layout record fields too small");
 
 /* ------------------------------------------------------------------------- */
 /* Helpers                                                                   */
@@ -73,7 +75,7 @@ static void sanitise_name(char *s)
 /* Rooms the app has placed or named hold user data: never evict them. */
 static bool is_configured(const room_t *r)
 {
-    return r->has_coords || r->name_locked;
+    return r->has_coords || r->name_locked || r->floor_locked;
 }
 
 /* Copy a UTF-8 name, cutting at a code-point boundary if it is too long. */
@@ -134,6 +136,7 @@ static void init_room(room_t *r, uint32_t room_id, uint32_t now_ms)
     r->hazard_since_ms = now_ms;
     snprintf(r->name, sizeof r->name, "Room %lu", (unsigned long)room_id);
     snprintf(r->hazard, sizeof r->hazard, "NONE");
+    r->floor = (int8_t)map_store_default_floor();
 }
 
 /* ------------------------------------------------------------------------- */
@@ -179,6 +182,11 @@ room_upd_result_t room_state_apply(const room_update_t *u, uint32_t source_ip, u
         r->name_default = false;
     } else if (r->name_default && r->node_id[0] != '\0') {
         snprintf(r->name, sizeof r->name, "%s", r->node_id); /* better than "Room 10597059" */
+    }
+    /* A floor announced by the node only counts until the app assigns one. */
+    if (u->has_floor && !r->floor_locked && u->floor != r->floor &&
+        map_store_floor_ensure(u->floor, NULL) >= 0) {
+        r->floor = u->floor;
     }
     if (u->has_temp) {
         r->temp_c   = u->temp_c;
@@ -389,6 +397,11 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
                 u.online     = (v.type == JM_TRUE);
                 u.has_online = true;
             }
+        } else if (strcmp(key, "floor") == 0) {
+            if (v.type == JM_NUMBER && v.numf == (double)v.num && map_store_floor_number_ok((int)v.num)) {
+                u.floor     = (int8_t)v.num;
+                u.has_floor = true;
+            }
         }
         /* unknown keys are ignored (forward compatible) */
     }
@@ -455,8 +468,13 @@ room_upd_result_t room_state_set_location(const room_location_t *loc, uint32_t n
     room_upd_result_t res = ROOM_UPD_OK;
 
     if (loc->room_id > 0x7FFFFFFFu ||
-        (loc->has_xy && (!coord_ok(loc->x) || !coord_ok(loc->y)))) {
+        (loc->has_xy && (!coord_ok(loc->x) || !coord_ok(loc->y))) ||
+        (loc->has_floor && !map_store_floor_number_ok(loc->floor))) {
         return ROOM_UPD_INVALID;
+    }
+    /* Placing a node on a floor registers that floor (if a slot is free). */
+    if (loc->has_floor && map_store_floor_ensure(loc->floor, NULL) < 0) {
+        return ROOM_UPD_NO_FLOOR;
     }
 
     ROOM_STATE_LOCK();
@@ -486,13 +504,18 @@ room_upd_result_t room_state_set_location(const room_location_t *loc, uint32_t n
         r->name_locked  = true;
         r->name_default = false;
     }
+    if (loc->has_floor) {
+        r->floor        = loc->floor;
+        r->floor_locked = true;
+    }
     if (loc->clear_xy) {
         r->has_coords = false;
         r->x = r->y = 0.0f;
     } else if (loc->has_xy) {
-        r->x          = loc->x;
-        r->y          = loc->y;
-        r->has_coords = true;
+        r->x            = loc->x;
+        r->y            = loc->y;
+        r->has_coords   = true;
+        r->floor_locked = true;   /* placed by the app: telemetry no longer moves it */
     }
     s_layout_counter++;
     s_change_counter++;
@@ -518,7 +541,7 @@ static bool location_object_cb(const char *obj, size_t len, void *vctx)
     char               key[24];
     char               sval[ROOM_NAME_MAX * 2 + 1];
     bool               has_id = false, has_x = false, has_y = false;
-    bool               null_x = false, null_y = false;
+    bool               null_x = false, null_y = false, bad_floor = false;
     double             x = 0, y = 0;
 
     memset(&loc, 0, sizeof loc);
@@ -545,6 +568,13 @@ static bool location_object_cb(const char *obj, size_t len, void *vctx)
             else if (v.type == JM_NULL) { null_y = true; }
         } else if (strcmp(key, "has_coords") == 0) {
             if (v.type == JM_FALSE) loc.clear_xy = true;
+        } else if (strcmp(key, "floor") == 0) {
+            if (v.type == JM_NUMBER && v.numf == (double)v.num && map_store_floor_number_ok((int)v.num)) {
+                loc.floor     = (int8_t)v.num;
+                loc.has_floor = true;
+            } else if (v.type != JM_NULL) {
+                bad_floor = true;
+            }
         }
     }
     if (it.error) {
@@ -562,6 +592,11 @@ static bool location_object_cb(const char *obj, size_t len, void *vctx)
     } else if (ctx->default_id != 0 && loc.room_id != ctx->default_id) {
         res->rejected++;
         res->err = "room_id does not match the URL";
+        return true;
+    }
+    if (bad_floor) {
+        res->rejected++;
+        res->err = "floor must be an integer in range";
         return true;
     }
     if (null_x && null_y) {
@@ -583,9 +618,9 @@ static bool location_object_cb(const char *obj, size_t len, void *vctx)
         loc.y      = (float)y;
         loc.has_xy = true;
     }
-    if (!loc.has_xy && !loc.clear_xy && !loc.has_name) {
+    if (!loc.has_xy && !loc.clear_xy && !loc.has_name && !loc.has_floor) {
         res->rejected++;
-        res->err = "nothing to update (need x and y, room_name or x:null)";
+        res->err = "nothing to update (need x and y, floor, room_name or x:null)";
         return true;
     }
     switch (room_state_set_location(&loc, ctx->now_ms)) {
@@ -597,6 +632,11 @@ static bool location_object_cb(const char *obj, size_t len, void *vctx)
         res->rejected++;
         res->table_full = true;
         res->err        = "room table full";
+        break;
+    case ROOM_UPD_NO_FLOOR:
+        res->rejected++;
+        res->table_full = true;
+        res->err        = "all floor slots in use (MAX_FLOORS)";
         break;
     default:
         res->rejected++;
@@ -638,11 +678,14 @@ size_t room_state_export_layout(room_layout_rec_t *out, size_t max)
         o->room_id = r->room_id;
         o->x       = r->x;
         o->y       = r->y;
+        o->floor   = r->floor;
         o->flags   = (uint8_t)((r->has_coords ? ROOM_LAYOUT_F_COORDS : 0u) |
-                               (r->name_locked ? ROOM_LAYOUT_F_NAME : 0u));
+                               (r->name_locked ? ROOM_LAYOUT_F_NAME : 0u) |
+                               (r->floor_locked ? ROOM_LAYOUT_F_FLOOR : 0u));
         if (r->name_locked) {
-            memcpy(o->name, r->name, sizeof o->name);
+            memcpy(o->name, r->name, sizeof r->name);
         }
+        memcpy(o->node_id, r->node_id, sizeof r->node_id);
     }
     ROOM_STATE_UNLOCK();
     return n;
@@ -658,6 +701,19 @@ void room_state_import_layout(const room_layout_rec_t *in, size_t n, uint32_t no
             memcpy(loc.name, in[i].name, sizeof loc.name);
             loc.name[ROOM_NAME_MAX] = '\0';
             loc.has_name = loc.name[0] != '\0';
+        }
+        /* node_id: printable ASCII only (it is emitted in JSON unescaped-safe) */
+        uint32_t chk;
+        char     nid[ROOM_NODE_ID_MAX + 1];
+        memcpy(nid, in[i].node_id, sizeof nid - 1);
+        nid[sizeof nid - 1] = '\0';
+        if (nid[0] != '\0' && room_state_parse_id(true, 0, nid, &chk, loc.node_id, sizeof loc.node_id) &&
+            chk != loc.room_id) {
+            loc.node_id[0] = '\0';
+        }
+        if (in[i].flags & ROOM_LAYOUT_F_FLOOR) {
+            loc.floor     = in[i].floor;
+            loc.has_floor = true;
         }
         if (in[i].flags & ROOM_LAYOUT_F_COORDS) {
             loc.x      = in[i].x;
@@ -712,13 +768,13 @@ bool room_state_remove(uint32_t room_id)
     return ok;
 }
 
-void room_state_totals(uint32_t now_ms, building_totals_t *t)
+void room_state_floor_totals(int floor, uint32_t now_ms, building_totals_t *t)
 {
     memset(t, 0, sizeof *t);
     ROOM_STATE_LOCK();
     for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
         const room_t *r = &s_rooms[i];
-        if (!r->in_use) {
+        if (!r->in_use || (floor != ROOM_FLOOR_ALL && r->floor != floor)) {
             continue;
         }
         bool stale = compute_stale(r, now_ms);
@@ -729,25 +785,55 @@ void room_state_totals(uint32_t now_ms, building_totals_t *t)
         } else {
             t->total_people += r->people_count;
         }
+        /* last-known temperature, stale nodes included: a node that burned
+         * down must not make the floor look cooler */
+        if (r->has_temp && (!t->has_temp || r->temp_c > t->max_temp_c)) {
+            t->max_temp_c = r->temp_c;
+            t->has_temp   = true;
+        }
         if (hazard_active(r)) {
             t->active_alerts++;
             t->blocked_rooms++;
+            /* worst hazard: FIRE first, otherwise the longest-running one */
+            bool     fire = strcmp(r->hazard, "FIRE") == 0;
+            uint32_t age  = now_ms - r->hazard_since_ms;
+            if (t->hazard[0] == '\0' || (fire && !t->hz_fire) ||
+                (fire == t->hz_fire && age > t->hz_age)) {
+                memcpy(t->hazard, r->hazard, sizeof t->hazard);
+                t->hz_fire = fire;
+                t->hz_age  = age;
+            }
         } else if (!stale) {
             t->safe_rooms++;
         }
     }
     ROOM_STATE_UNLOCK();
+    if (t->active_alerts > 0) {
+        snprintf(t->status, sizeof t->status, "CRITICAL_%s", t->hazard);
+    } else if (t->stale_rooms > 0) {
+        snprintf(t->status, sizeof t->status, "DEGRADED");
+    } else {
+        snprintf(t->status, sizeof t->status, "NORMAL");
+    }
+}
+
+void room_state_totals(uint32_t now_ms, building_totals_t *t)
+{
+    room_state_floor_totals(ROOM_FLOOR_ALL, now_ms, t);
+}
+
+int room_state_floor_node_count(int floor)
+{
+    int n = 0;
+    for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
+        n += (s_rooms[i].in_use && s_rooms[i].floor == floor) ? 1 : 0;
+    }
+    return n;
 }
 
 const char *room_state_building_status(const building_totals_t *t)
 {
-    if (t->active_alerts > 0) {
-        return "EMERGENCY";
-    }
-    if (t->stale_rooms > 0) {
-        return "DEGRADED";
-    }
-    return "NORMAL";
+    return t->status;
 }
 
 uint32_t room_state_change_counter(void)
@@ -834,25 +920,30 @@ static void jw_room(jw_t *w, const room_t *r, uint32_t now_ms)
     bool        haz   = hazard_active(r);
     const char *state = haz ? "BLOCKED" : (stale ? "UNKNOWN" : "SAFE");
 
-    jw_printf(w, "{\"room_id\":%lu,\"node_id\":", (unsigned long)r->room_id);
+    /* "id": the node's string id, or the numeric room_id as a string for
+     * legacy nodes (both are accepted back by the placement endpoints). */
     if (r->node_id[0] != '\0') {
+        jw_printf(w, "{\"id\":");
+        jw_string(w, r->node_id);
+        jw_printf(w, ",\"room_id\":%lu,\"node_id\":", (unsigned long)r->room_id);
         jw_string(w, r->node_id);
     } else {
-        jw_printf(w, "null");
+        jw_printf(w, "{\"id\":\"%lu\",\"room_id\":%lu,\"node_id\":null",
+                  (unsigned long)r->room_id, (unsigned long)r->room_id);
     }
     jw_printf(w, ",\"room_name\":");
     jw_string(w, r->name);
-    jw_printf(w, ",\"temp_c\":");
+    jw_printf(w, ",\"floor\":%d,\"ble_count\":%u,\"temp_c\":", r->floor, r->people_count);
     if (r->has_temp) {
         jw_coord(w, r->temp_c);
     } else {
         jw_printf(w, "null");
     }
     jw_printf(w,
-              ",\"people_count\":%u,\"hazard\":\"%s\",\"stale\":%s,\"online\":%s,"
+              ",\"has_temp\":%s,\"people_count\":%u,\"hazard\":\"%s\",\"stale\":%s,\"online\":%s,"
               "\"state\":\"%s\",\"last_seen_ago_ms\":%lu,\"hazard_for_ms\":%lu,"
               "\"updates\":%lu,\"reported\":%s,\"x\":",
-              r->people_count, r->hazard, stale ? "true" : "false",
+              r->has_temp ? "true" : "false", r->people_count, r->hazard, stale ? "true" : "false",
               r->online ? "true" : "false", state,
               (unsigned long)age_ms(r, now_ms),
               haz ? (unsigned long)(now_ms - r->hazard_since_ms) : 0ul,
@@ -883,13 +974,84 @@ int room_state_room_json(uint32_t room_id, char *buf, size_t cap, uint32_t now_m
     return (r == NULL || w.overflow) ? -1 : (int)w.len;
 }
 
+static void jw_temp(jw_t *w, const building_totals_t *t)
+{
+    if (t->has_temp) {
+        jw_coord(w, t->max_temp_c);
+    } else {
+        jw_printf(w, "null");
+    }
+}
+
+/* One floor summary: map metadata (map_store) + room aggregates. */
+static void jw_floor(jw_t *w, const floor_info_t *f, uint32_t now_ms)
+{
+    building_totals_t t;
+    int               placed = 0;
+
+    room_state_floor_totals(f->number, now_ms, &t);
+    for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
+        placed += (s_rooms[i].in_use && s_rooms[i].floor == f->number && s_rooms[i].has_coords) ? 1 : 0;
+    }
+    jw_printf(w, "{\"floor\":%d,\"floor_name\":", f->number);
+    jw_string(w, f->name);
+    jw_printf(w,
+              ",\"map_bytes\":%lu,\"has_custom_map\":%s,\"map_version\":\"%08lx\","
+              "\"node_count\":%lu,\"placed_nodes\":%d,\"floor_people\":%lu,"
+              "\"unaccounted_people\":%lu,\"active_alerts\":%lu,\"stale_rooms\":%lu,\"max_temp_c\":",
+              (unsigned long)map_store_bytes(f->number), f->has_custom_map ? "true" : "false",
+              (unsigned long)map_store_crc(f->number), (unsigned long)t.rooms, placed,
+              (unsigned long)t.total_people, (unsigned long)t.unaccounted_people,
+              (unsigned long)t.active_alerts, (unsigned long)t.stale_rooms);
+    jw_temp(w, &t);
+    jw_printf(w, ",\"floor_status\":\"%s\"}", t.status);
+}
+
+static void jw_floors_array(jw_t *w, uint32_t now_ms)
+{
+    int8_t order[MAX_FLOORS];
+    int    n = map_store_floor_order(order);
+    jw_printf(w, "[");
+    for (int k = 0; k < n; k++) {
+        if (k) jw_printf(w, ",");
+        jw_floor(w, map_store_floor_at(order[k]), now_ms);
+    }
+    jw_printf(w, "]");
+}
+
+int room_state_floors_json(char *buf, size_t cap, uint32_t now_ms)
+{
+    jw_t w = {.buf = buf, .cap = cap};
+    if (cap == 0) return -1;
+    buf[0] = '\0';
+    jw_printf(&w, "{\"max_floors\":%d,\"floor_count\":%d,\"default_floor\":%d,"
+                  "\"map_max_bytes\":%lu,\"floor_min\":%d,\"floor_max\":%d,\"floors\":",
+              MAX_FLOORS, map_store_floor_count(), map_store_default_floor(),
+              (unsigned long)MAP_FLOOR_SVG_MAX_BYTES, FLOOR_NUMBER_MIN, FLOOR_NUMBER_MAX);
+    jw_floors_array(&w, now_ms);
+    jw_printf(&w, "}");
+    return w.overflow ? -1 : (int)w.len;
+}
+
+int room_state_floor_json(int floor, char *buf, size_t cap, uint32_t now_ms)
+{
+    jw_t                w = {.buf = buf, .cap = cap};
+    const floor_info_t *f = map_store_floor(floor);
+    if (cap == 0 || f == NULL) return -1;
+    buf[0] = '\0';
+    jw_floor(&w, f, now_ms);
+    return w.overflow ? -1 : (int)w.len;
+}
+
 int room_state_to_json(char *buf, size_t cap, uint32_t now_ms, uint32_t uptime_ms,
-                       const char *extra_fields)
+                       const char *extra_fields, int floor_filter)
 {
     jw_t              w = {.buf = buf, .cap = cap};
     building_totals_t t;
     uint8_t           order[ROOM_MAX_ROOMS];
     size_t            n = 0;
+    int8_t            fl[MAX_FLOORS];
+    int               nf;
 
     if (cap == 0) {
         return -1;
@@ -897,32 +1059,59 @@ int room_state_to_json(char *buf, size_t cap, uint32_t now_ms, uint32_t uptime_m
     buf[0] = '\0';
     room_state_totals(now_ms, &t);
 
+    jw_printf(&w,
+              "{%s\"gateway_uptime_ms\":%lu,\"total_people\":%lu,\"max_temp_c\":",
+              extra_fields ? extra_fields : "",
+              (unsigned long)uptime_ms, (unsigned long)t.total_people);
+    jw_temp(&w, &t);
+    jw_printf(&w,
+              ",\"building_status\":\"%s\",\"emergency\":%s,\"alert_floors\":[",
+              t.status, t.active_alerts > 0 ? "true" : "false");
+    /* floors with an active hazard, for a "FIRE ON FLOOR 1" banner */
+    nf = map_store_floor_order(fl);
+    for (int k = 0, first = 1; k < nf; k++) {
+        int fn = map_store_floor_at(fl[k])->number;
+        for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
+            if (s_rooms[i].in_use && s_rooms[i].floor == fn && hazard_active(&s_rooms[i])) {
+                jw_printf(&w, first ? "%d" : ",%d", fn);
+                first = 0;
+                break;
+            }
+        }
+    }
+    jw_printf(&w,
+              "],\"active_alerts\":%lu,\"unaccounted_people\":%lu,\"room_count\":%lu,"
+              "\"safe_rooms\":%lu,\"blocked_rooms\":%lu,\"stale_rooms\":%lu,"
+              "\"stale_timeout_ms\":%lu,\"floor_filter\":",
+              (unsigned long)t.active_alerts,
+              (unsigned long)t.unaccounted_people, (unsigned long)t.rooms,
+              (unsigned long)t.safe_rooms, (unsigned long)t.blocked_rooms,
+              (unsigned long)t.stale_rooms, (unsigned long)ROOM_STALE_TIMEOUT_MS);
+    if (floor_filter == ROOM_FLOOR_ALL) {
+        jw_printf(&w, "null");
+    } else {
+        jw_printf(&w, "%d", floor_filter);
+    }
+    jw_printf(&w, ",\"floors\":");
+    jw_floors_array(&w, now_ms);
+    jw_printf(&w, ",\"rooms\":[");
+
     ROOM_STATE_LOCK();
-    /* Sorted by room_id (insertion sort over <= 32 entries) for stable UIs. */
+    /* Sorted by (floor, room_id) (insertion sort over <= 32 entries) for stable UIs. */
     for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
-        if (!s_rooms[i].in_use) {
+        const room_t *r = &s_rooms[i];
+        if (!r->in_use || (floor_filter != ROOM_FLOOR_ALL && r->floor != floor_filter)) {
             continue;
         }
         size_t j = n++;
-        while (j > 0 && s_rooms[order[j - 1]].room_id > s_rooms[i].room_id) {
+        while (j > 0) {
+            const room_t *p = &s_rooms[order[j - 1]];
+            if (p->floor < r->floor || (p->floor == r->floor && p->room_id <= r->room_id)) break;
             order[j] = order[j - 1];
             j--;
         }
         order[j] = (uint8_t)i;
     }
-
-    jw_printf(&w,
-              "{%s\"gateway_uptime_ms\":%lu,\"total_people\":%lu,\"building_status\":\"%s\","
-              "\"active_alerts\":%lu,\"unaccounted_people\":%lu,\"room_count\":%lu,"
-              "\"safe_rooms\":%lu,\"blocked_rooms\":%lu,\"stale_rooms\":%lu,"
-              "\"stale_timeout_ms\":%lu,\"rooms\":[",
-              extra_fields ? extra_fields : "",
-              (unsigned long)uptime_ms, (unsigned long)t.total_people,
-              room_state_building_status(&t), (unsigned long)t.active_alerts,
-              (unsigned long)t.unaccounted_people, (unsigned long)t.rooms,
-              (unsigned long)t.safe_rooms, (unsigned long)t.blocked_rooms,
-              (unsigned long)t.stale_rooms, (unsigned long)ROOM_STALE_TIMEOUT_MS);
-
     for (size_t k = 0; k < n; k++) {
         if (k) jw_printf(&w, ",");
         jw_room(&w, &s_rooms[order[k]], now_ms);

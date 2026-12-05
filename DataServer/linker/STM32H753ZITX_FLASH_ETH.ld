@@ -53,9 +53,10 @@ _Min_Stack_Size = 0x2000 ; /* stack reserve checked at link time (8 KB) */
 /* Specify the memory areas */
 MEMORY
 {
-  /* Last 256 KB of bank 2 (sectors 6+7, 0x081C0000-0x081FFFFF) are reserved
-     for persisted settings (src/persist.c): keep the firmware out of them. */
-  FLASH (rx)     : ORIGIN = 0x08000000, LENGTH = 1792K
+  /* Last 512 KB of bank 2 (sectors 4-7, 0x08180000-0x081FFFFF) are reserved
+     for persisted floors / maps / layout (src/persist.c): keep the firmware
+     out of them. */
+  FLASH (rx)     : ORIGIN = 0x08000000, LENGTH = 1536K
   DTCMRAM (xrw)  : ORIGIN = 0x20000000, LENGTH = 128K
   RAM_D1 (xrw)   : ORIGIN = 0x24000000, LENGTH = 512K
   RAM_D2 (xrw)   : ORIGIN = 0x30000000, LENGTH = 288K

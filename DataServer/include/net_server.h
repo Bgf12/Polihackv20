@@ -8,14 +8,17 @@
  *
  *   Phone app / browser (CORS enabled, Access-Control-Allow-Origin: *):
  *     GET  /                built-in live status page
- *     GET  /api/status      building + per-room snapshot (alias /api/rooms)
- *     GET  /api/events      Server-Sent Events stream ("status" events)
+ *     GET  /api/status      building + per-floor + per-room snapshot (alias /api/rooms);
+ *                           ?floor=N limits "rooms" to floor N
+ *     GET  /api/events      Server-Sent Events stream ("status" events), ?floor=N
  *     GET  /api/info        gateway identity / network info / map + flash status
- *     GET  /api/map         floor-plan SVG (ETag; built-in placeholder until uploaded)
- *     POST|PUT /api/map     upload SVG (raw body, streamed, <= MAP_SVG_MAX_BYTES)
- *     DELETE /api/map       revert to the built-in plan
+ *     GET  /api/floors      floors: name, map size/version, nodes, people, status
+ *     GET|POST|PUT|DELETE /api/floors/{N}   one floor; create / rename ({"floor_name"}) / remove
+ *     GET  /api/map[?floor=N]   floor-plan SVG of floor N (default 0), also /api/floors/{N}/map
+ *     POST|PUT /api/map?floor=N[&name=..]   upload SVG (raw body, streamed, <= MAP_FLOOR_SVG_MAX_BYTES)
+ *     DELETE /api/map?floor=N   revert floor N to its placeholder plan
  *     POST|PUT /api/room/location, /api/rooms/locations, /api/rooms/{id}/location
- *                           place / move / rename rooms on the map
+ *                           place / move / rename rooms ({"id","floor","x","y","room_name"})
  *     DELETE /api/room?id=N forget a room
  *
  *   Discovery:
