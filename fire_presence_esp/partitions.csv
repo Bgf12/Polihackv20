@@ -1,4 +1,7 @@
 # Name,   Type, SubType, Offset,  Size
+# One large factory app ("Huge APP" equivalent, no OTA). 7 MB because the
+# YOLO11n model (~2.9 MB) is embedded in the app image (flash rodata), so a
+# single `pio run -t upload` flashes code and model together.
 nvs,      data, nvs,     0x9000,  0x6000
 phy_init, data, phy,     0xf000,  0x1000
-factory,  app,  factory, 0x10000, 0x300000
+factory,  app,  factory, 0x10000, 0x700000

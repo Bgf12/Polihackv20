@@ -5,43 +5,59 @@
 #include "sensor_registry.h"
 #include "camera_vision.h"
 
+#include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 #include "esp_log.h"
 
 static const char *TAG = "telemetry";
 static uint32_t s_dropped_total;
 
+static unsigned clamp_count(unsigned long v) { return v > REPORT_COUNT_MAX ? REPORT_COUNT_MAX : (unsigned)v; }
+
 size_t telemetry_build_report(char *buf, size_t len)
 {
-    /* never exceed the contract limit, whatever the caller's buffer is */
+    /* never exceed the limit, whatever the caller's buffer is */
     size_t cap = len < CONTRACT_A_MAX_LEN + 1 ? len : CONTRACT_A_MAX_LEN + 1;
-    const size_t tail = 2;   /* "}}" */
+    const char *id = mesh_net_node_id();
+    unsigned ble = clamp_count(ble_scanner_get_count());
 
-    int n = snprintf(buf, cap, "{\"v\":%d,\"id\":\"%s\",\"ble_count\":%u",
-                     CONTRACT_A_VERSION, mesh_net_node_id(), ble_scanner_get_count());
-    if (n < 0 || (size_t)n >= cap) return 0;
-
-    /* "vision" only when healthy (R17); never dropped for size */
+    /* people_count: no fake zero; omitted while the camera is unhealthy (R17) */
+    bool have_people = false;
+    unsigned people = 0;
+#if PEOPLE_COUNT_SOURCE == PEOPLE_COUNT_SOURCE_BLE
+    have_people = true;
+    people = ble;
+#else
     vision_snapshot_t vs;
     camera_vision_get_snapshot(&vs);
-    if (vs.healthy) {
-        int w = snprintf(buf + n, cap - n, ",\"vision\":{\"entries\":%lu,\"exits\":%lu,\"occupancy\":%lu}",
-                         (unsigned long)vs.entries, (unsigned long)vs.exits, (unsigned long)vs.occupancy);
-        if (w < 0 || (size_t)(n + w) >= cap) return 0;
-        n += w;
-    }
-    int w0 = snprintf(buf + n, cap - n, ",\"sensors\":{");
-    if (w0 < 0 || (size_t)(n + w0) + tail >= cap) return 0;   /* mandatory part must always fit */
-    n += w0;
+    have_people = vs.healthy;
+    people = clamp_count(vs.occupancy);
+#endif
+
+    int n = snprintf(buf, cap, "{\"v\":%d,\"id\":\"%s\"", CONTRACT_A_VERSION, id);
+    if (n < 0 || (size_t)n >= cap) return 0;
+    int w = have_people ? snprintf(buf + n, cap - n, ",\"people_count\":%u", people) : 0;
+    if (w < 0 || (size_t)(n + w) >= cap) return 0;
+    n += w;
+    w = snprintf(buf + n, cap - n, ",\"ble_count\":%u,\"sensors\":{", ble);
+    if (w < 0 || (size_t)(n + w) >= cap) return 0;
+    n += w;
+
+    /* everything after the sensors, built first so its room is reserved */
+    char floor[16] = "";
+    if (REPORT_FLOOR_ENABLED) snprintf(floor, sizeof(floor), ",\"floor\":%d", REPORT_FLOOR);
+    char tail[96];
+    int tl = snprintf(tail, sizeof(tail), "}%s,\"room_name\":\"%s\",\"online\":true}", floor, id);
+    if (tl < 0 || (size_t)tl >= sizeof(tail) || (size_t)(n + tl) >= cap) return 0;
 
     sensor_value_t v[TELEMETRY_MAX_VALUES];
     size_t count = sensor_registry_get_latest(v, TELEMETRY_MAX_VALUES);
     size_t dropped = 0;
     bool first = true;
     for (size_t i = 0; i < count; i++) {
-        int w = snprintf(buf + n, cap - n, "%s\"%s\":%.6g", first ? "" : ",",
-                         v[i].key, (double)v[i].value);
-        if (w < 0 || (size_t)(n + w) + tail >= cap) {
+        w = snprintf(buf + n, cap - n, "%s\"%s\":%.6g", first ? "" : ",", v[i].key, (double)v[i].value);
+        if (w < 0 || (size_t)(n + w + tl) >= cap) {
             buf[n] = '\0';            /* undo the partial entry */
             dropped++;
             continue;
@@ -49,9 +65,8 @@ size_t telemetry_build_report(char *buf, size_t len)
         n += w;
         first = false;
     }
-    buf[n++] = '}';
-    buf[n++] = '}';
-    buf[n] = '\0';
+    memcpy(buf + n, tail, tl + 1);
+    n += tl;
 
     if (dropped) {
         s_dropped_total += dropped;

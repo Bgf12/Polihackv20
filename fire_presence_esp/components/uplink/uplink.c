@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <ctype.h>
+#include <stdarg.h>
 #include <fcntl.h>
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -34,32 +35,11 @@ static uint32_t s_dgrams_sent, s_send_err, s_dropped, s_bad_msgs;
 static uint32_t s_replies_ok, s_replies_err;
 static int64_t  s_last_stats_ms;
 
-static const char *const s_reserved[] = {
-    "room_id", "id", "room_name", "name", "people_count", "people",
-    "hazard", "online", "rooms", "ble_devices", "vision_entries", "vision_exits",
-};
-
-/* contract A "vision" -> true + values only if all three are valid integers */
-static bool parse_vision(const cJSON *root, unsigned long *in, unsigned long *out, unsigned long *occ)
-{
-    const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, "vision");
-    const cJSON *e = cJSON_GetObjectItemCaseSensitive(v, "entries");
-    const cJSON *x = cJSON_GetObjectItemCaseSensitive(v, "exits");
-    const cJSON *o = cJSON_GetObjectItemCaseSensitive(v, "occupancy");
-    if (!cJSON_IsNumber(e) || !cJSON_IsNumber(x) || !cJSON_IsNumber(o) ||
-        e->valuedouble < 0 || x->valuedouble < 0 || o->valuedouble < 0) {
-        return false;
-    }
-    *in = (unsigned long)e->valuedouble;
-    *out = (unsigned long)x->valuedouble;
-    *occ = (unsigned long)o->valuedouble;
-    return true;
-}
-
 static inline int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 
-/* ---------- contract A -> contract B mapping ---------- */
+/* ---------- node report -> gateway room object (v6: same format) ---------- */
 
+/* sensor keys: [A-Za-z0-9_], 1..UPLINK_MAX_KEY_LEN */
 static bool valid_key(const char *k)
 {
     size_t n = strlen(k);
@@ -67,77 +47,112 @@ static bool valid_key(const char *k)
     for (size_t i = 0; i < n; i++) {
         if (!(isalnum((unsigned char)k[i]) || k[i] == '_')) return false;
     }
-    for (size_t i = 0; i < sizeof(s_reserved) / sizeof(s_reserved[0]); i++) {
-        if (strcmp(k, s_reserved[i]) == 0) return false;
-    }
     return true;
 }
 
-/* "node-XXXXXX" -> room_id; false if not that exact shape */
-static bool parse_node_id(const char *id, uint32_t *room_id)
+/* "node-" + exactly 6 hex digits, as mesh_net builds it (gateway: id -> room_id) */
+static bool valid_node_id(const char *id)
 {
     size_t plen = strlen(NODE_ID_PREFIX);
     if (strncmp(id, NODE_ID_PREFIX, plen) != 0 || strlen(id) != plen + 6) return false;
     for (size_t i = plen; i < plen + 6; i++) {
         if (!isxdigit((unsigned char)id[i])) return false;
     }
-    *room_id = (uint32_t)strtoul(id + plen, NULL, 16);
     return true;
 }
 
-/* Returns bytes written into out, or 0 if the message is unusable. */
-static int map_to_room(const char *json, size_t len, char *out, size_t cap)
+/* 1..max bytes, no control characters, quotes or backslashes (no escaping needed) */
+static bool safe_text(const char *s, size_t max)
+{
+    size_t n = strlen(s);
+    if (n == 0 || n > max) return false;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x20 || c == 0x7f || c == '"' || c == '\\') return false;
+    }
+    return true;
+}
+
+/* non-negative integer, clamped to the gateway range */
+static bool get_count(const cJSON *root, const char *key, unsigned *out)
+{
+    const cJSON *j = cJSON_GetObjectItemCaseSensitive(root, key);
+    if (!cJSON_IsNumber(j) || j->valuedouble < 0) return false;
+    *out = j->valuedouble > REPORT_COUNT_MAX ? REPORT_COUNT_MAX : (unsigned)j->valuedouble;
+    return true;
+}
+
+/* snprintf that only advances *n when the whole piece fits */
+static bool append(char *out, size_t cap, int *n, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    int w = vsnprintf(out + *n, cap - *n, fmt, ap);
+    va_end(ap);
+    if (w < 0 || (size_t)(*n + w) >= cap) {
+        out[*n] = '\0';
+        return false;
+    }
+    *n += w;
+    return true;
+}
+
+/* Checks one node report and re-emits only the keys the gateway knows, so a
+ * malformed or oversized mesh message never reaches the gateway. id and
+ * ble_count are required; the other keys pass through only when valid.
+ * Returns bytes written into out, or 0 if the message is unusable. */
+static int normalize_room(const char *json, size_t len, char *out, size_t cap)
 {
     cJSON *root = cJSON_ParseWithLength(json, len);
     if (!root) return 0;
 
     int n = 0;
+    unsigned ble, people;
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(root, "id");
-    const cJSON *bc = cJSON_GetObjectItemCaseSensitive(root, "ble_count");
-    uint32_t room_id;
-    if (!cJSON_IsString(id) || !parse_node_id(id->valuestring, &room_id) ||
-        !cJSON_IsNumber(bc) || bc->valuedouble < 0) {
+    if (!cJSON_IsString(id) || !valid_node_id(id->valuestring) || !get_count(root, "ble_count", &ble)) {
         goto done;
     }
-    unsigned long ble = (unsigned long)bc->valuedouble, v_in, v_out, v_occ;
-    bool vision = parse_vision(root, &v_in, &v_out, &v_occ);
-
-    n = snprintf(out, cap, "{\"room_id\":%lu,\"room_name\":\"%s\",\"online\":true,\"ble_devices\":%lu",
-                 (unsigned long)room_id, id->valuestring, ble);
-    if (n < 0 || (size_t)n >= cap) { n = 0; goto done; }
-
-    /* people_count per PEOPLE_COUNT_SOURCE; omitted (not faked) if unknown */
-    bool have_people = true;
-    unsigned long people = ble;
-#if PEOPLE_COUNT_SOURCE == PEOPLE_COUNT_SOURCE_AUTO
-    if (vision) people = v_occ;
-#elif PEOPLE_COUNT_SOURCE == PEOPLE_COUNT_SOURCE_VISION
-    have_people = vision;
-    people = v_occ;
-#endif
-    int w = 0;
-    if (have_people) w = snprintf(out + n, cap - n, ",\"people_count\":%lu", people);
-    if (w >= 0 && (size_t)(n + w) < cap) n += w;
-    if (vision) {
-        w = snprintf(out + n, cap - n, ",\"vision_entries\":%lu,\"vision_exits\":%lu", v_in, v_out);
-        if (w >= 0 && (size_t)(n + w) < cap) n += w;
+    bool ok = append(out, cap, &n, "{\"v\":%d,\"id\":\"%s\"", CONTRACT_A_VERSION, id->valuestring);
+    if (ok && get_count(root, "people_count", &people)) {
+        ok = append(out, cap, &n, ",\"people_count\":%u", people);
     }
+    if (ok) ok = append(out, cap, &n, ",\"ble_count\":%u,\"sensors\":{", ble);
 
-    /* flatten sensors generically; hazard is never sent from here */
+    /* keys after the sensors, built first so their room is reserved */
+    char tail[128];
+    int tl = 0;
+    append(tail, sizeof(tail), &tl, "}");
+    const cJSON *fl = cJSON_GetObjectItemCaseSensitive(root, "floor");
+    if (cJSON_IsNumber(fl) && fl->valuedouble == (double)fl->valueint &&
+        fl->valueint >= -10 && fl->valueint <= 99) {
+        append(tail, sizeof(tail), &tl, ",\"floor\":%d", fl->valueint);
+    }
+    const cJSON *hz = cJSON_GetObjectItemCaseSensitive(root, "hazard");   /* never generated here */
+    if (cJSON_IsString(hz) && safe_text(hz->valuestring, REPORT_HAZARD_MAX)) {
+        append(tail, sizeof(tail), &tl, ",\"hazard\":\"%s\"", hz->valuestring);
+    }
+    const cJSON *rn = cJSON_GetObjectItemCaseSensitive(root, "room_name");
+    if (cJSON_IsString(rn) && safe_text(rn->valuestring, REPORT_ROOM_NAME_MAX)) {
+        append(tail, sizeof(tail), &tl, ",\"room_name\":\"%s\"", rn->valuestring);
+    }
+    const cJSON *on = cJSON_GetObjectItemCaseSensitive(root, "online");
+    append(tail, sizeof(tail), &tl, ",\"online\":%s}", cJSON_IsFalse(on) ? "false" : "true");
+    if (!ok || (size_t)(n + tl) >= cap) { n = 0; goto done; }
+
+    /* sensors stay nested; numbers with a sane key only */
     const cJSON *sensors = cJSON_GetObjectItemCaseSensitive(root, "sensors");
     const cJSON *s;
+    bool first = true;
     cJSON_ArrayForEach(s, sensors) {
         if (!cJSON_IsNumber(s) || !s->string || !valid_key(s->string)) continue;
-        int w = snprintf(out + n, cap - n, ",\"%s\":%.6g", s->string, s->valuedouble);
-        if (w < 0 || (size_t)(n + w) >= cap - 1) {   /* keep room for '}' */
-            ESP_LOGD(TAG, "room %lu: sensor %s dropped (size)", (unsigned long)room_id, s->string);
-            out[n] = '\0';
+        if (!append(out, cap - tl, &n, "%s\"%s\":%.6g", first ? "" : ",", s->string, s->valuedouble)) {   /* cap - tl keeps the tail room */
+            ESP_LOGD(TAG, "%s: sensor %s dropped (size)", id->valuestring, s->string);
             continue;
         }
-        n += w;
+        first = false;
     }
-    out[n++] = '}';
-    out[n] = '\0';
+    memcpy(out + n, tail, tl + 1);
+    n += tl;
 done:
     cJSON_Delete(root);
     return n;
@@ -260,12 +275,12 @@ static void uplink_task(void *arg)
             if (left < UPLINK_POLL_MS) wait = left > 0 ? pdMS_TO_TICKS(left) : 0;
         }
         if (xQueueReceive(s_q, &m, wait) == pdTRUE) {
-            int len = map_to_room(m.data, m.len, room, sizeof(room));
+            int len = normalize_room(m.data, m.len, room, sizeof(room));
             if (len > 0) {
                 add_room(room, len);
             } else {
                 s_bad_msgs++;
-                ESP_LOGD(TAG, "unusable contract A message: %.*s", m.len, m.data);
+                ESP_LOGD(TAG, "unusable node report: %.*s", m.len, m.data);
             }
         }
         if (s_batch_rooms && now_ms() - s_batch_start_ms >= UPLINK_BATCH_MS) flush();

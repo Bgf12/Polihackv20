@@ -1,12 +1,14 @@
 #pragma once
 /*
- * telemetry: builds one contract A report:
- *   {"v":1,"id":"node-A1B2C3","ble_count":17,
- *    "vision":{"entries":12,"exits":10,"occupancy":2},   (only if healthy)
- *    "sensors":{"temp_c":21.4}}
+ * telemetry: builds one node report in the Room Gateway's room format
+ * (v6: the same object goes node -> root -> gateway):
+ *   {"v":1,"id":"node-A1B2C3","people_count":4,"ble_count":17,
+ *    "sensors":{"temp_c":21.4,"hum_pct":40},"floor":1,
+ *    "room_name":"node-A1B2C3","online":true}
+ * people_count only while the camera is healthy (PEOPLE_COUNT_SOURCE);
+ * floor only if REPORT_FLOOR_ENABLED; hazard never (see config.h).
  * Size limit CONTRACT_A_MAX_LEN is enforced here and only here; sensors are
- * dropped first, never id, ble_count or vision. Knows nothing
- * about the gateway format.
+ * dropped first, never the other keys.
  */
 #include <stddef.h>
 

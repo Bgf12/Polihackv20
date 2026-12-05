@@ -1,7 +1,8 @@
 #pragma once
 /*
- * uplink: root only. Owns contract B. Takes contract A messages, maps them to
- * gateway room objects, batches them and sends them over UDP to the gateway.
+ * uplink: root only. Takes node reports (already in the gateway room format,
+ * v6), validates and normalises them, batches them into JSON arrays and sends
+ * them over UDP to the gateway.
  * Never blocks the caller.
  */
 #include <stdbool.h>

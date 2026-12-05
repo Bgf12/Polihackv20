@@ -60,35 +60,48 @@
 #define CAM_PIN_PCLK              13
 #define CAM_XCLK_HZ               20000000
 
-/* ===== Vision (R12, R13, R17) ========================================= */
+/* ===== Vision: YOLO11n room person count (R12-R17, v5) ================
+ * One picture every VISION_CAPTURE_PERIOD_MS; people visible in it =
+ * occupancy. Model choice lives in vision_model.h + sdkconfig.defaults. */
 #define VISION_ENABLED            1
-#define VISION_IMG_W              96
-#define VISION_IMG_H              96
-#define VISION_FB_COUNT           2       /* double buffering, GRAB_LATEST */
-#define VISION_WARMUP_FRAMES      30      /* then lock AEC / AWB / AGC */
-#define VISION_TARGET_FPS         8
-#define VISION_MIN_YIELD_MS       5       /* yield every frame even if behind */
-#define VISION_MIN_CONFIDENCE     0.5f
-#define VISION_FRAME_TIMEOUT_MS   5000    /* no frame for this long -> unhealthy */
-#define VISION_MAX_DETECTIONS     16
-#define VISION_LOG_MS             1000    /* periodic vision log / centroid log rate */
-#define VISION_FPS_SMOOTHING      0.2f    /* EMA weight of the newest frame */
+#define VISION_FRAMESIZE          FRAMESIZE_VGA  /* 640x480, letterboxed to the 640x640 model input */
+#define VISION_RGB565_BIG_ENDIAN  1       /* esp32-camera RGB565 byte order; wrong -> bad colours */
+#define VISION_FB_COUNT           1       /* one PSRAM frame; stale frame is discarded before use */
+#define VISION_CAMERA_PSRAM_DMA   1       /* DMA straight to PSRAM: saves ~28 KB internal RAM */
+#define VISION_CAPTURE_PERIOD_MS  9000    /* start-to-start, the requested 8-10 s */
+#define VISION_MIN_YIELD_MS       100     /* minimum sleep if an inference overruns the period */
+#define VISION_WARMUP_MS          3000    /* let auto exposure / white balance settle at boot */
+#define VISION_LOCK_AUTO_CONTROLS 0       /* 1: freeze AEC/AGC/AWB after warm-up (room light
+                                             changes over a day, so auto is the default) */
+#define VISION_PERSON_CLASS       0       /* COCO class id of "person" */
+#define VISION_MIN_CONFIDENCE     0.5f    /* lower finds more distant people, more false hits */
+#define VISION_DUAL_CORE          1       /* esp-dl splits conv layers over both cores; the
+                                             core-0 half runs at VISION_TASK_PRIO (lowest) */
+#define VISION_HEALTH_TIMEOUT_MS  (3 * VISION_CAPTURE_PERIOD_MS)  /* no result -> unhealthy */
+#define VISION_PSRAM_RESERVE      (512 * 1024)  /* PSRAM left for the rest after model load */
+#define VISION_MIN_INTERNAL_FREE  (40 * 1024)   /* internal RAM that must stay free for
+                                                   Wi-Fi/mesh/BLE after the model loads */
 
-/* ===== Tracker + line crossing (R14, R15) ============================= */
-#define TRACKER_MAX_TRACKS        8       /* also fixed in centroid_tracker.h */
-#define TRACKER_MAX_MATCH_DIST_PX 20.0f
-#define TRACKER_MAX_DISAPPEARED   5       /* missed frames before a track is dropped */
-#define LINE_Y_PX                 48.0f
-#define LINE_HYSTERESIS_PX        6.0f
-#define LINE_INVERT_DIRECTION     0       /* 0: top->bottom = entry; 1: inverted */
+/* ===== Report format (v6: the gateway's room object on both hops) =====
+ * {"v":1,"id":"node-11EE94","people_count":4,"ble_count":9,
+ *  "sensors":{"temp_c":21.4,"hum_pct":40},"floor":1,
+ *  "room_name":"node-11EE94","online":true}
+ * The gateway treats people_count as the camera count and falls back to
+ * ble_count by itself, but only for nodes that have NEVER sent people_count. */
+#define PEOPLE_COUNT_SOURCE_VISION 1      /* camera count; key omitted while unhealthy */
+#define PEOPLE_COUNT_SOURCE_BLE    2      /* ble_count also sent as people_count */
+#define PEOPLE_COUNT_SOURCE       PEOPLE_COUNT_SOURCE_VISION
+#define REPORT_FLOOR_ENABLED      1      /* 0: omit "floor" */
+#define REPORT_FLOOR              1      /* initial floor only; the app/dashboard can change it */
+#define REPORT_COUNT_MAX          65535  /* gateway range for people_count / ble_count */
+#define REPORT_ROOM_NAME_MAX      32     /* bytes, gateway limit */
+#define REPORT_ID_MAX             24     /* characters, gateway limit */
+#define REPORT_HAZARD_MAX         15     /* characters, gateway limit */
+/* "hazard" is never generated: the gateway treats "NONE" as "clear", so a
+ * default value would cancel real alarms. The root forwards it only if a
+ * future hazard source puts it in the node report. */
 
-/* ===== People count source for contract B ============================= */
-#define PEOPLE_COUNT_SOURCE_AUTO   0      /* vision occupancy if healthy, else BLE */
-#define PEOPLE_COUNT_SOURCE_VISION 1      /* occupancy only; omit if unhealthy */
-#define PEOPLE_COUNT_SOURCE_BLE    2      /* ble_count always */
-#define PEOPLE_COUNT_SOURCE       PEOPLE_COUNT_SOURCE_AUTO
-
-/* ===== Contract A (mesh payload) ===================================== */
+/* ===== Node report (mesh payload) ====================================== */
 #define CONTRACT_A_MAX_LEN        256    /* enforced in telemetry only */
 #define CONTRACT_A_VERSION        1
 #define TELEMETRY_MAX_VALUES      16     /* sensor values gathered per report */
@@ -147,7 +160,12 @@
 
 /* ===== Tasks: the ONE place for stack sizes, priorities and cores ======
  * Task           Stack   Prio  Core  Owner
- * vision         8192    5     1     camera_vision (capture, inference, tracker)
+ * vision         12288   1     1     camera_vision (model load, capture, YOLO11n);
+ *                                    stack in PSRAM (task never writes flash)
+ * dl_mc1         2048    =vision 1   esp-dl worker, core-1 half of dual-core conv
+ * dl_mc0         2048    =vision 0   esp-dl worker, core-0 half. Takes the caller's
+ *                                    priority (1), so on core 0 it only gets time
+ *                                    that every networking task leaves idle
  * cam_task       Kconfig  -    1     esp32-camera driver (CONFIG_CAMERA_CORE1)
  * mesh_rx        4096    5     0     mesh_net  (blocks in esp_mesh_recv)
  * uplink         4096    4     0     uplink    (root only; cJSON + UDP, non-blocking)
@@ -164,8 +182,8 @@
 #define CORE_NET                  0
 #define CORE_VISION               1
 
-#define VISION_TASK_STACK         8192
-#define VISION_TASK_PRIO          5
+#define VISION_TASK_STACK         12288
+#define VISION_TASK_PRIO          1   /* must stay the lowest: esp-dl's core-0 worker inherits it */
 #define MESH_RX_TASK_STACK        4096
 #define MESH_RX_TASK_PRIO         5
 #define UPLINK_TASK_STACK         4096
@@ -185,9 +203,12 @@ _Static_assert(sizeof(MESH_ROUTER_PASSWORD) - 1 <= 64, "router password max 64 b
 _Static_assert(BLE_SCAN_WINDOW_MS <= BLE_SCAN_INTERVAL_MS, "scan window must be <= interval");
 _Static_assert(BLE_SCAN_INTERVAL_MS >= 3 && BLE_SCAN_INTERVAL_MS <= 10240, "BLE scan interval 2.5 ms..10.24 s");
 _Static_assert(UPLINK_DGRAM_TARGET + 2 < 1400, "datagram must stay under 1400 bytes");
-_Static_assert(VISION_TARGET_FPS >= 1 && VISION_TARGET_FPS <= 15, "vision FPS 1..15");
-_Static_assert(LINE_Y_PX - LINE_HYSTERESIS_PX > 0 && LINE_Y_PX + LINE_HYSTERESIS_PX < VISION_IMG_H,
-               "line band must lie inside the frame");
+_Static_assert(!REPORT_FLOOR_ENABLED || (REPORT_FLOOR >= -10 && REPORT_FLOOR <= 99), "gateway floor range -10..99");
+_Static_assert(NODE_ID_LEN - 1 <= REPORT_ID_MAX && NODE_ID_LEN - 1 <= REPORT_ROOM_NAME_MAX,
+               "node ID must fit the gateway id and room_name limits");
+_Static_assert(VISION_CAPTURE_PERIOD_MS >= 5000, "YOLO11n 640 needs seconds per picture");
+_Static_assert(VISION_TASK_PRIO <= SERIAL_JSON_TASK_PRIO && VISION_TASK_PRIO < SENSOR_TASK_PRIO,
+               "vision must not outrank any core-0 task (its esp-dl worker runs on core 0)");
 _Static_assert(!(SENSOR_FAKE_ENABLED && SENSOR_DHT11_ENABLED), "fake and DHT11 sensors both report temp_c");
 _Static_assert(SENSOR_DHT11_GPIO != CAM_PIN_XCLK && SENSOR_DHT11_GPIO != CAM_PIN_SIOD &&
                SENSOR_DHT11_GPIO != CAM_PIN_SIOC && SENSOR_DHT11_GPIO != CAM_PIN_Y9 &&

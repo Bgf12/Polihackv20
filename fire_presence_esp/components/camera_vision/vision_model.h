@@ -1,24 +1,22 @@
 #pragma once
 /*
- * The ONE file that names the Edge Impulse model. To swap models, copy the
- * new export into components/camera_vision/ei_model/ and edit this file.
+ * The ONE file that names the vision model. The model files come from the
+ * espressif/coco_detect component (esp-dl); which one is flashed is chosen in
+ * sdkconfig.defaults (CONFIG_COCO_DETECT_*). To swap models, change both.
  */
+#include "sdkconfig.h"
 
-/* Placeholder: set to your Edge Impulse project name */
-#define VISION_MODEL_PROJECT_NAME  "CHANGE_ME_ei_project"
-
-/* Entry header of the exported C++ library (relative to ei_model/) */
-#define VISION_MODEL_HEADER        "edge-impulse-sdk/classifier/ei_run_classifier.h"
+#if CONFIG_COCO_DETECT_YOLO11N_320_S8_V1
+#define VISION_MODEL_FILE         "coco_detect_yolo11n_320_s8_v1.espdl"
+#define VISION_MODEL_INPUT        320
+#define VISION_MODEL_PSRAM_BYTES  (2 * 1024 * 1024)   /* activation arena, measured at boot */
+#else
+#define VISION_MODEL_FILE         "coco_detect_yolo11n_s8_v1.espdl"
+#define VISION_MODEL_INPUT        640
+#define VISION_MODEL_PSRAM_BYTES  (6 * 1024 * 1024)   /* esp-dl README: ~6 MB on ESP32-S3 */
+#endif
 
 /* Logged at boot: what the model was trained for (accuracy depends on it) */
-#define VISION_MODEL_ASSUMPTIONS   "FOMO 96x96 grayscale, overhead view of heads, " \
-                                   "camera height ~2.5 m, indoor lighting (PLACEHOLDER)"
-
-#if defined(__has_include)
-#if __has_include(VISION_MODEL_HEADER)
-#define VISION_MODEL_AVAILABLE 1
-#endif
-#endif
-#ifndef VISION_MODEL_AVAILABLE
-#define VISION_MODEL_AVAILABLE 0
-#endif
+#define VISION_MODEL_ASSUMPTIONS  "YOLO11n INT8, COCO 80 classes (person counted), trained on " \
+                                  "eye-level/elevated photos: mount the camera high on a wall " \
+                                  "facing the room; far, small or hidden people are missed"

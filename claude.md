@@ -1,5 +1,31 @@
 # Project: ESP32-S3 BLE counter + pluggable sensors over ESP-WIFI-MESH, reporting to the Room Gateway
 
+> v6: contracts A and B are replaced by ONE format, the gateway's room
+> object, used on both hops (node -> root and root -> gateway):
+>   {"v":1,"id":"node-A1B2C3","people_count":4,"ble_count":9,
+>    "sensors":{"temp_c":21.4,"hum_pct":40},"floor":1,
+>    "room_name":"node-A1B2C3","online":true}
+> Gateway key table (user, 2026-12-05): id (required, <=24 chars, "node-"+hex
+> -> room_id), v, people_count (camera count, 0..65535), ble_count (used by
+> the gateway as the people count only for nodes that NEVER sent
+> people_count), sensors.temp_c (-100..200; other sensor keys ignored),
+> floor (-10..99, initial only), hazard (<=15 chars; NONE/OK/CLEAR/SAFE/""/
+> null/false = no hazard), room_name (<=32 bytes, initial only), online
+> (false = stale at once). Unknown keys are ignored. Firmware rules:
+> people_count only while the camera is healthy (never a BLE guess, never a
+> fake 0); hazard is never generated (a default "NONE" would clear real
+> alarms); floor = REPORT_FLOOR from config.h; room_name = node ID; the root
+> validates each report, re-emits only the keys above and batches them into
+> a JSON array per datagram. Where the contract sections below disagree, v6
+> wins.
+
+> v5: the camera now counts people in the whole room with esp-dl YOLO11n
+> (COCO person class), one picture every 9 s, instead of FOMO doorway line
+> counting. R12-R17 rewritten, contract A "vision" shrinks to {"occupancy"}
+> (approved), inference uses both cores, first sensor is a DHT11 on D10.
+> See the v4 -> v5 changelog at the bottom. Where older text below talks
+> about FOMO, Edge Impulse, the tracker, line crossing or FPS, v5 wins.
+
 > v4: adds an overhead-doorway people counter using Edge Impulse FOMO on the
 > XIAO ESP32S3 Sense camera (requirements R12-R17, "vision" payload key,
 > core split, memory rules). BLE counting is retuned (RSSI filter, 20 s TTL,
@@ -113,50 +139,54 @@ R11. (NEW) Gateway replies: the root reads the gateway's JSON reply datagram
     task). Replies are informational: log {"ok":false,...} at low severity,
     count missing replies for diagnostics (see R9), never wait for them.
 
-R12. Vision capture (core 1): esp_camera, OV2640 at 96x96 grayscale (native
-    FRAMESIZE_96X96 + PIXFORMAT_GRAYSCALE; if the driver cannot do that, capture
-    a larger grayscale frame and crop/downscale to 96x96, and tell me).
-    Frame buffers in PSRAM (fb_location PSRAM, double buffering, GRAB_LATEST
-    so inference never works on stale frames). After a warm-up of <30> frames,
-    lock auto exposure and auto white balance (and auto gain, which also shifts
-    brightness) so doorway lighting changes do not create false detections.
-R13. Vision inference (core 1): run_classifier on each frame, FOMO bounding
-    boxes -> centroids (x, y) in 96x96 pixel coordinates, minimum confidence
-    <0.5> in config.h. Frame rate target <5-10 FPS>, throttled with task
-    delays (never delay() / busy-wait) to limit heat. Measure and log the
-    inference time per frame.
-R14. Tracker (pure logic, no hardware, no heap allocation): fixed array of
-    <8> tracks, nearest-centroid matching by Euclidean distance with
-    <max_match_distance> px, a track is dropped after <max_disappeared>
-    missed frames. Register new tracks only for unmatched detections.
-R15. Line crossing: a virtual horizontal line at <LINE_Y> px with a
-    hysteresis band of <hysteresis></hysteresis> px. When a track's centroid moves from one
-    side to the other, count exactly once per track per crossing:
-    top-to-bottom = entry, bottom-to-top = exit (direction invertible in
-    config.h). Counters: entries, exits (monotonic, uint32) and
-    occupancy = max(0, entries - exits). Counters reset at boot.
-R16. Shared state: vision publishes {entries, exits, occupancy, fps,
-    inference_ms, healthy} through a snapshot API protected by a mutex (or
-    atomics); readers on core 0 never block the camera task for more than
-    a few microseconds and never hold the lock across slow calls.
-R17. Vision health: if the camera or the model fails to init, or no frame
-    arrives within <5> s, vision is marked unhealthy and its data is omitted
-    from reports (same rule as sensors: no fake zeros). The node keeps
-    working (BLE and mesh) without it. A Sense board without a camera, or
-    with VISION_ENABLED off, must behave the same way.
+R12. (v5) Vision capture (core 1): esp_camera, OV2640 at VGA 640x480 RGB565,
+    one frame buffer in PSRAM. One picture every <9> s (start to start,
+    VISION_CAPTURE_PERIOD_MS; the requested range is 8-10 s). The frame
+    buffered since the last cycle is discarded so each picture is fresh.
+    Auto exposure, gain and white balance stay on (room light changes over a
+    day); locking them after a <3> s boot warm-up is a config switch.
+R13. (v5) Vision inference: esp-dl YOLO11n, COCO, 640x640 INT8
+    (espressif/coco_detect, weights in flash, activations in PSRAM),
+    letterboxed from the 640x480 frame. Count = number of "person" boxes
+    (COCO class 0) with score >= <0.5> (config.h). Measure and log the
+    inference time per picture. The model choice lives in vision_model.h
+    and sdkconfig.defaults only.
+R14. (v5) Dual-core inference: esp-dl's multi-core runtime splits conv layers
+    between a worker on each core. The workers take the caller's priority,
+    so the vision task runs at the LOWEST application priority (1): the
+    core-0 worker only uses time that Wi-Fi, mesh, NimBLE, uplink, report and
+    sensor tasks leave idle. BLE and mesh latency must not depend on vision.
+R15. (v5, replaces line crossing) occupancy = persons in the latest picture.
+    No tracker, no entries/exits: at 0.1 pictures per second nobody can be
+    followed across frames.
+R16. Shared state: vision publishes {occupancy, inference_ms, frames, age_ms,
+    healthy} through a snapshot API protected by a spinlock; readers on core 0
+    never block the camera task for more than a few microseconds and never
+    hold the lock across slow calls.
+R17. Vision health: if the camera or the model fails to init (including too
+    little free PSRAM, checked BEFORE loading because esp-dl aborts on a failed
+    allocation), or no picture was analysed successfully within the last
+    <3> capture periods, vision is marked unhealthy and its data is omitted
+    from reports (same rule as sensors: no fake zeros). One failed picture
+    keeps the previous count. The node keeps working (BLE and mesh) without
+    vision. A Sense board without a camera, or with VISION_ENABLED off, must
+    behave the same way.
 
 ## Frozen contracts (do not change without asking)
 
-### Contract A: mesh-internal payload (node -> root), v4: additive change only
+### Contract A: mesh-internal payload (node -> root), v5: "vision" shrunk (approved)
 
 One JSON object per message:
   {"v":1,"id":"node-A1B2C3","ble_count":17,
-   "vision":{"entries":1234,"exits":1200,"occupancy":34},
-   "sensors":{"temp_c":21.4}}
+   "vision":{"occupancy":4},
+   "sensors":{"temp_c":21.4,"hum_pct":40}}
 
-- "vision" is a NEW optional key (v stays 1; receivers ignore unknown keys).
-  It is omitted when vision is disabled or unhealthy (R17). All three fields
-  are integers. Worst case without sensors is about 110 bytes.
+- "vision" is an optional key (v stays 1; receivers ignore unknown keys).
+  It is omitted when vision is disabled or unhealthy (R17). v5: it carries
+  only "occupancy" (integer, persons in the latest picture). "entries" and
+  "exits" were removed with the user's approval (2026-12-05) because a
+  picture every 9 s cannot count line crossings; the root ignores them if
+  an old node still sends them. Worst case without sensors is about 80 bytes.
 - "id" and "ble_count" are mandatory; "v" and "sensors" are always present
   ("sensors" may be an empty object)
 - sensor keys include their unit (temp_c, hum_pct, pressure_hpa, ...)
@@ -187,8 +217,8 @@ Mapping from contract A (done only in the uplink component):
   (gateway clamps to 0..65535)
 - ble_devices  = ble_count, always sent as an extra key (ignored by the
   gateway today, useful on the phone later)
-- vision_entries, vision_exits = entries, exits when vision is healthy,
-  omitted otherwise (flat extra keys, no nesting)
+- vision_entries, vision_exits = no longer sent (v5). The names stay
+  reserved so no sensor can reuse them
 - online       = true for live reports; false only per R10
 - hazard       = OMITTED unless a hazard source exists (see Extension
   points). The gateway keeps the previous hazard when the
@@ -231,13 +261,15 @@ Mapping from contract A (done only in the uplink component):
   telemetry, uplink, gateway_discovery, camera_vision, centroid_tracker,
   and config.h for all tunables
 - camera_vision exposes only: init(), start(), get_snapshot(). It owns the
-  camera, the Edge Impulse call and the vision_model.h placeholder.
-  centroid_tracker has no ESP-IDF, camera or EI includes (host-testable) and
+  camera, the esp-dl call (vision_infer.cpp, the only C++) and vision_model.h.
+  centroid_tracker (v5: unused by camera_vision, kept with its host test
+  for a possible doorway mode) has no ESP-IDF, camera or EI includes and
   exposes only: init(), update(centroids, n), get_counts()
-- Core split: core 1 = camera capture, inference, tracker (nothing else runs
-  there). Core 0 = Wi-Fi/mesh, NimBLE host, sensor task, telemetry, uplink,
-  discovery, diagnostics. Pinning is set in one place with the stack sizes
-  and priorities
+- Core split (v5): core 1 = vision task (capture, preprocessing, inference)
+  and the camera driver. Core 0 = Wi-Fi/mesh, NimBLE host, sensor task,
+  telemetry, uplink, discovery, diagnostics, plus esp-dl's core-0 inference
+  worker at the lowest priority (R14). Pinning is set in one place with the
+  stack sizes and priorities
 - No blocking delay() and no busy-wait loops in any task: use vTaskDelay,
   queues, notifications and timers. The camera task yields every frame
   (small vTaskDelay) so the idle task and watchdog run and the enclosure
@@ -361,7 +393,16 @@ Mapping from contract A (done only in the uplink component):
 - Vision is a new optional top-level key "vision" in contract A, not a
   sensor-registry entry, because the counters are cumulative integers with
   their own task, core and health rules
-- Vision counts are line-crossing counts (entries, exits, occupancy), no images
+- Vision counts (v5): persons visible in one room picture every 9 s,
+  YOLO11n COCO via esp-dl, no images leave the chip. Replaces FOMO
+  line-crossing counts (user: "YOLO11n fits my use case, the camera sees a
+  whole room")
+- Model 640x640 rather than 320x320: whole-room view means small people;
+  ~4 s single-core inference fits the 9 s period. The 320 model is a
+  sdkconfig switch if inference time or PSRAM becomes a problem
+- Model embedded in the app image (factory partition 7 MB), packed by
+  tools/pio_espdl_model.py because PlatformIO does not run esp-dl's CMake
+  custom commands; one upload flashes code + model
 - Framework stays ESP-IDF; Arduino-oriented settings are translated, see
   Environment
 - Sensor values go to the gateway as flat top-level keys (decided)
@@ -482,3 +523,48 @@ that breaks the frozen contracts, then implement."
 - Contracts check: no existing key was renamed or removed, so contract A is
   not broken. The meaning of people_count at the gateway changes from BLE to
   vision when a camera is healthy (your request)
+
+## Changelog v4 -> v5
+
+- Vision: FOMO doorway line counting replaced by esp-dl YOLO11n (COCO
+  person class) on a whole-room picture every 9 s. R12-R17 rewritten; the
+  tracker and line-crossing rules no longer apply
+- R14 (new meaning): inference runs on both cores through esp-dl's
+  multi-core runtime, at the lowest priority so BLE and mesh stay fast
+- Contract A: "vision" now carries only "occupancy" (entries/exits removed,
+  approved by the user). Contract B: vision_entries/vision_exits no longer
+  sent; people_count AUTO uses the room occupancy
+- Environment: factory partition 7 MB (model in flash rodata), CPU 240 MHz,
+  default cache sizes (larger caches cost ~48 KB internal RAM and made the
+  BLE controller init fail), task watchdog 10 s, tools/pio_espdl_model.py
+  as a PlatformIO extra script
+- Boot order: camera init first (DMA RAM), then mesh + BLE, then the vision
+  task loads the model. The vision task's C++ allocations prefer PSRAM
+  (operator new in vision_infer.cpp); if less than 40 KB internal RAM is
+  left after loading, the model is unloaded and vision stays off
+- First sensor (Stage 3c): DHT11 on D10 (GPIO9), temp_c + hum_pct; the fake
+  sensor is disabled
+- Contracts check: contract A changed (keys removed from "vision"), with
+  approval. Contract B lost two optional extra keys; the gateway never
+  used them
+
+## Changelog v5 -> v6
+
+- Contracts A and B merged into the gateway room object (see the v6 note at
+  the top), on the user's instruction. Node reports no longer carry
+  "vision"; the camera count is the top-level people_count. Sensors stay
+  nested under "sensors" on both hops (the gateway reads sensors.temp_c)
+- PEOPLE_COUNT_SOURCE: AUTO removed (sending ble_count as people_count would
+  stop the gateway's own BLE fallback); VISION (default) or BLE
+- New config: REPORT_FLOOR(_ENABLED), gateway limits for id, room_name,
+  hazard and counts
+- Serial JSON: when vision is unhealthy it now shows vision_state, state_ms
+  and vision_detail, so a stuck or failed stage is visible without the log
+- Contracts check: both wire formats changed, as requested. The gateway
+  accepts the new object; the old flat sensor keys and ble_devices are gone
+- Internal RAM (measured on hardware: model load used ~41 KB internal even
+  with PSRAM-first operator new, because esp-dl allocates layers with
+  heap_caps_malloc(MALLOC_CAP_DEFAULT), internal first; 36 KB left < 40 KB
+  guard -> vision off). Freed ~40 KB: camera PSRAM DMA mode (no 30 KB
+  internal bounce buffer) and the vision task stack in PSRAM (allowed: the
+  task never writes flash)

@@ -2,7 +2,7 @@
 # After changing it, delete sdkconfig.seeed_xiao_esp32s3 and rebuild,
 # otherwise the stale generated file wins.
 
-# ---- Flash: 8 MB, QIO 80 MHz, custom partitions (3 MB factory, no OTA) ----
+# ---- Flash: 8 MB, QIO 80 MHz, custom partitions (7 MB factory incl. YOLO model, no OTA) ----
 CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
@@ -50,6 +50,23 @@ CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
 
 # ---- Camera (espressif/esp32-camera): its internal task on core 1 ----
 CONFIG_CAMERA_CORE1=y
+
+# ---- esp-dl YOLO11n (espressif/coco_detect) ----
+# 640x640 model only (the 320 one is 4x faster but sees fewer small people);
+# embedded in the app image, weights read from flash (not copied to PSRAM)
+CONFIG_FLASH_COCO_DETECT_YOLO11N_S8_V1=y
+# CONFIG_FLASH_COCO_DETECT_YOLO11N_320_S8_V1 is not set
+CONFIG_COCO_DETECT_YOLO11N_S8_V1=y
+CONFIG_COCO_DETECT_MODEL_IN_FLASH_RODATA=y
+# Caches stay at the default sizes (16 KB I / 32 KB D): Espressif's
+# benchmark sizes (32 KB / 64 KB) cost ~48 KB of internal RAM, which mesh +
+# NimBLE + camera DMA need (BLE controller init failed with them).
+# 64-byte data cache lines cost no RAM and help streaming PSRAM reads.
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+# full CPU speed (default is 160 MHz); Espressif's latencies assume 240
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+# one inference keeps both cores busy for seconds; warn only after 10 s
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
 
 # ---- Compiler: -O2 (faster inference). Also avoids a GCC 14.2 internal
 # compiler error in esp_lcd_panel_rgb.c that the default -Og triggers ----

@@ -95,15 +95,16 @@ static void serial_json_task(void *arg)
         vision_snapshot_t v;
         camera_vision_get_snapshot(&v);
         if (v.healthy) {
-            printf("{\"entries\":%lu,\"exits\":%lu,\"occupancy\":%lu,\"ble_count\":%u,"
-                   "\"fps\":%.1f,\"inference_ms\":%lu,\"heap\":%u}\n",
-                   (unsigned long)v.entries, (unsigned long)v.exits, (unsigned long)v.occupancy,
-                   ble_scanner_get_count(), (double)v.fps, (unsigned long)v.inference_ms,
+            printf("{\"occupancy\":%lu,\"ble_count\":%u,\"inference_ms\":%lu,\"vision_age_ms\":%lu,"
+                   "\"frames\":%lu,\"heap\":%u}\n",
+                   (unsigned long)v.occupancy, ble_scanner_get_count(),
+                   (unsigned long)v.inference_ms, (unsigned long)v.age_ms, (unsigned long)v.frames,
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
-        } else {   /* no fake zeros: vision fields omitted when unhealthy */
-            printf("{\"vision\":\"unhealthy\",\"ble_count\":%u,\"fps\":%.1f,\"heap\":%u}\n",
-                   ble_scanner_get_count(), (double)v.fps,
-                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        } else {   /* no fake zeros: vision fields omitted when unhealthy; say why instead */
+            printf("{\"vision\":\"unhealthy\",\"vision_state\":\"%s\",\"state_ms\":%lu,"
+                   "\"vision_detail\":\"%s\",\"ble_count\":%u,\"heap\":%u}\n",
+                   camera_vision_state_name(v.state), (unsigned long)v.state_ms, v.detail,
+                   ble_scanner_get_count(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         }
         if (++ticks * SERIAL_JSON_PERIOD_MS >= DIAG_LOG_PERIOD_MS) {
             ticks = 0;
@@ -136,13 +137,10 @@ void app_main(void)
         ESP_LOGW(TAG, "PSRAM not found");
     }
 
-    /* Vision first: camera DMA wants internal RAM before Wi-Fi takes its share.
+    /* Camera first: its DMA wants internal RAM before Wi-Fi takes its share.
      * Failure is not fatal (R17): BLE and mesh keep running. */
-    if (camera_vision_init() == ESP_OK) {
-        camera_vision_start();
-    } else {
-        ESP_LOGW(TAG, "vision unavailable: running BLE + mesh only");
-    }
+    bool cam_ok = camera_vision_init() == ESP_OK;
+    if (!cam_ok) ESP_LOGW(TAG, "vision unavailable: running BLE + mesh only");
 
     const mesh_net_callbacks_t cb = {
         .on_root_rx = on_root_rx,
@@ -154,6 +152,13 @@ void app_main(void)
     ESP_ERROR_CHECK(mesh_net_start());
     ESP_ERROR_CHECK(ble_scanner_init());
     ESP_ERROR_CHECK(ble_scanner_start());
+    ESP_LOGI(TAG, "internal RAM after mesh + BLE init: free %u, largest block %u",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+
+    /* Model load only now: it must never compete with Wi-Fi/BLE init for
+     * internal RAM (that race made the BLE controller init fail). */
+    if (cam_ok && camera_vision_start() != ESP_OK) ESP_LOGW(TAG, "vision task not started");
 
     start_task(sensor_task, "sensors", SENSOR_TASK_STACK, SENSOR_TASK_PRIO, &s_sensor_task);
     start_task(report_task, "report", REPORT_TASK_STACK, REPORT_TASK_PRIO, &s_report_task);
