@@ -3,9 +3,12 @@
  * @brief   Minimal, allocation-free JSON reader for small telemetry packets.
  *
  * Two layers:
- *  1. jm_for_each_leaf_object(): walks a buffer and invokes a callback for every
- *     "leaf" object, i.e. a {...} that contains no nested object. This accepts
- *     all of these shapes from the ESP mesh without extra code:
+ *  1. jm_for_each_record(): walks a buffer and invokes a callback for every
+ *     "record" object: one that carries an id key (it may contain nested
+ *     objects such as "sensors":{...}), or a flat object without one (so the
+ *     caller can report "missing id"). Containers without an id are searched.
+ *     This accepts all of these shapes from the ESP mesh without extra code:
+ *         {"v":1,"id":"node-a1b2c3","ble_count":3,"sensors":{"temp_c":21.4}}
  *         {"room_id":101,...}
  *         [{"room_id":101,...},{"room_id":102,...}]
  *         {"rooms":[{"room_id":101,...},{"room_id":102,...}]}
@@ -31,7 +34,7 @@ typedef enum {
     JM_TRUE,
     JM_FALSE,
     JM_NULL,
-    JM_OTHER /* array (skipped) */
+    JM_OTHER /* array or nested object: raw/raw_len span it */
 } jm_type_t;
 
 typedef struct {
@@ -54,8 +57,13 @@ typedef struct {
 /** Callback for each leaf object; return false to stop walking. */
 typedef bool (*jm_object_cb_t)(const char *obj, size_t len, void *ctx);
 
-/** Returns number of leaf objects visited, or -1 if the JSON is malformed. */
-int jm_for_each_leaf_object(const char *buf, size_t len, jm_object_cb_t cb, void *ctx);
+/**
+ * @param id_keys  NULL-terminated list of key names that mark a record.
+ * @return number of records visited; 0 if buf holds no object/array;
+ *         negative if the JSON is malformed: -1 - (records visited before the error).
+ */
+int jm_for_each_record(const char *buf, size_t len, const char *const *id_keys,
+                       jm_object_cb_t cb, void *ctx);
 
 /** Begin iterating a flat object; obj must start with '{'. */
 bool jm_obj_begin(jm_iter_t *it, const char *obj, size_t len);

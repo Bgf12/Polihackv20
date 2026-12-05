@@ -2,9 +2,13 @@
 """
 Simulate ESP-WIFI-MESH room nodes pushing telemetry to the STM32H7 gateway.
 
-  python3 tools/sim_esp_nodes.py 192.168.1.37               # UDP :5005, 4 rooms
+  python3 tools/sim_esp_nodes.py 192.168.1.37               # UDP :5005, 4 nodes, schema v1
   python3 tools/sim_esp_nodes.py 192.168.1.37 --http        # POST /api/room instead
-  python3 tools/sim_esp_nodes.py 192.168.1.37 --fire 102    # room 102 reports FIRE
+  python3 tools/sim_esp_nodes.py 192.168.1.37 --fire node-a1b2c3   # that node adds "hazard":"FIRE"
+  python3 tools/sim_esp_nodes.py 192.168.1.37 --legacy      # old room_id/people_count format
+
+Schema v1 (ESP32-S3 nodes):
+  {"v":1,"id":"node-a1b2c3","ble_count":3,"sensors":{"temp_c":21.4}}
   python3 tools/sim_esp_nodes.py --discover                 # find the gateway (UDP 5006)
 
 Standard library only.
@@ -17,6 +21,7 @@ import time
 import urllib.request
 
 ROOMS = [(101, "Lab A"), (102, "Corridor B"), (103, "Office 3"), (104, "Server Room")]
+NODES = ["node-a1b2c3", "node-a1b2c4", "node-0f3e21", "node-7700aa"]
 
 
 def discover(timeout=3.0):
@@ -37,7 +42,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("gateway", nargs="?")
     ap.add_argument("--http", action="store_true", help="use HTTP POST /api/room")
-    ap.add_argument("--fire", type=int, help="room_id that reports FIRE")
+    ap.add_argument("--fire", help="room_id (legacy) or node id that reports FIRE")
+    ap.add_argument("--legacy", action="store_true", help="send the old room_id/people_count format")
     ap.add_argument("--period", type=float, default=2.0)
     ap.add_argument("--discover", action="store_true")
     a = ap.parse_args()
@@ -51,14 +57,25 @@ def main():
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     udp.settimeout(1.0)
     while True:
-        for rid, name in ROOMS:
-            msg = {
-                "room_id": rid,
-                "room_name": name,
-                "people_count": random.randint(0, 6),
-                "hazard": "FIRE" if rid == a.fire else "NONE",
-                "online": True,
-            }
+        senders = ROOMS if a.legacy else [(n, None) for n in NODES]
+        for rid, name in senders:
+            if a.legacy:
+                msg = {
+                    "room_id": rid,
+                    "room_name": name,
+                    "people_count": random.randint(0, 6),
+                    "hazard": "FIRE" if str(rid) == a.fire else "NONE",
+                    "online": True,
+                }
+            else:
+                msg = {
+                    "v": 1,
+                    "id": rid,
+                    "ble_count": random.randint(0, 6),
+                    "sensors": {"temp_c": round(random.uniform(19.0, 24.0), 1)},
+                }
+                if rid == a.fire:
+                    msg["hazard"] = "FIRE"
             body = json.dumps(msg).encode()
             if a.http:
                 req = urllib.request.Request(f"http://{gw}/api/room", data=body,

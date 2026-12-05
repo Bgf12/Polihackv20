@@ -34,59 +34,6 @@ static const char *skip_string(const char *p, const char *end)
     return NULL;
 }
 
-int jm_for_each_leaf_object(const char *buf, size_t len, jm_object_cb_t cb, void *ctx)
-{
-    const char *p   = buf;
-    const char *end = buf + len;
-    const char *obj_start[JM_MAX_DEPTH];
-    bool        has_child[JM_MAX_DEPTH];
-    char        kind[JM_MAX_DEPTH];
-    int         depth = 0;
-    int         count = 0;
-
-    while (p < end) {
-        char c = *p;
-        if (c == '"') {
-            p = skip_string(p, end);
-            if (p == NULL) {
-                return -1;
-            }
-            continue;
-        }
-        if (c == '{' || c == '[') {
-            if (depth >= JM_MAX_DEPTH) {
-                return -1;
-            }
-            /* Any container inside an object makes it a non-leaf (arrays of
-             * scalars are fine though, so only '{' marks the parent). */
-            if (c == '{') {
-                for (int d = 0; d < depth; d++) {
-                    if (kind[d] == '{') {
-                        has_child[d] = true;
-                    }
-                }
-            }
-            obj_start[depth] = p;
-            has_child[depth] = false;
-            kind[depth]      = c;
-            depth++;
-        } else if (c == '}' || c == ']') {
-            if (depth == 0 || kind[depth - 1] != (c == '}' ? '{' : '[')) {
-                return -1;
-            }
-            depth--;
-            if (c == '}' && !has_child[depth]) {
-                count++;
-                if (cb != NULL && !cb(obj_start[depth], (size_t)(p + 1 - obj_start[depth]), ctx)) {
-                    return count;
-                }
-            }
-        }
-        p++;
-    }
-    return depth == 0 ? count : -1;
-}
-
 bool jm_obj_begin(jm_iter_t *it, const char *obj, size_t len)
 {
     it->p     = obj;
@@ -428,4 +375,122 @@ bool jm_obj_next(jm_iter_t *it, char *key, size_t key_cap,
     }
     it->p = q;
     return true;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Record walker                                                             */
+/* ------------------------------------------------------------------------- */
+
+typedef struct {
+    const char *const *id_keys;
+    jm_object_cb_t     cb;
+    void              *ctx;
+    int                count;
+    bool               stop;
+} jm_walk_t;
+
+static bool is_id_key(const jm_walk_t *w, const char *key)
+{
+    for (const char *const *k = w->id_keys; *k != NULL; k++) {
+        if (strcmp(key, *k) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Does this container value hold an object somewhere inside? */
+static bool holds_object(const jm_value_t *v)
+{
+    return v->raw_len > 0 && (v->raw[0] == '{' || memchr(v->raw + 1, '{', v->raw_len - 1) != NULL);
+}
+
+/* Visit the object or array at p (whose extent is [p, q)). */
+static bool walk(jm_walk_t *w, const char *p, const char *q, int depth)
+{
+    if (depth > JM_MAX_DEPTH) {
+        return false;
+    }
+    if (*p == '[') {
+        const char *s = p + 1;
+        for (;;) {
+            s = skip_ws(s, q);
+            if (s >= q) {
+                return false;
+            }
+            if (*s == ']') {
+                return true;
+            }
+            const char *e = skip_value(s, q);
+            if (e == NULL) {
+                return false;
+            }
+            if ((*s == '{' || *s == '[') && !walk(w, s, e, depth + 1)) {
+                return false;
+            }
+            if (w->stop) {
+                return true;
+            }
+            s = skip_ws(e, q);
+            if (s < q && *s == ',') {
+                s++;
+            }
+        }
+    }
+
+    /* Object: a record if it carries an id key, or if nothing inside it
+     * could be a record (a flat object: reported as "missing id"). */
+    jm_iter_t  it;
+    jm_value_t v;
+    char       key[24];
+    char       scratch[8];
+    bool       has_id = false, nested = false;
+
+    if (!jm_obj_begin(&it, p, (size_t)(q - p))) {
+        return false;
+    }
+    while (jm_obj_next(&it, key, sizeof key, &v, scratch, sizeof scratch)) {
+        if (is_id_key(w, key)) {
+            has_id = true;
+        } else if (v.type == JM_OTHER && holds_object(&v)) {
+            nested = true;
+        }
+    }
+    if (it.error) {
+        return false;
+    }
+    if (has_id || !nested) {
+        w->count++;
+        if (w->cb != NULL && !w->cb(p, (size_t)(q - p), w->ctx)) {
+            w->stop = true;
+        }
+        return true;
+    }
+    jm_obj_begin(&it, p, (size_t)(q - p));
+    while (!w->stop && jm_obj_next(&it, key, sizeof key, &v, scratch, sizeof scratch)) {
+        if (v.type == JM_OTHER && holds_object(&v) && !walk(w, v.raw, v.raw + v.raw_len, depth + 1)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+int jm_for_each_record(const char *buf, size_t len, const char *const *id_keys,
+                       jm_object_cb_t cb, void *ctx)
+{
+    jm_walk_t   w   = {.id_keys = id_keys, .cb = cb, .ctx = ctx};
+    const char *end = buf + len;
+    const char *p   = skip_ws(buf, end);
+
+    if (p >= end || (*p != '{' && *p != '[')) {
+        return 0;
+    }
+    const char *q = skip_value(p, end);
+    if (q == NULL || !walk(&w, p, q, 0)) {
+        return w.count > 0 ? -w.count - 1 : -1;
+    }
+    if (!w.stop && skip_ws(q, end) != end) {
+        return -1 - w.count; /* trailing garbage */
+    }
+    return w.count;
 }

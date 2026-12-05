@@ -53,7 +53,36 @@ Change it in `include/app_config.h`, or override any value from `platformio.ini`
 
 Ingest accepts a single object, an array of objects, or `{"rooms":[...]}`, so the
 mesh root can batch its children. Missing fields keep their previous value.
-`room_id` is required. A report without `online` counts as `online:true`.
+An id (`id`, `room_id` or `node_id`) is required. A report without `online`
+counts as `online:true`.
+
+### Telemetry schema v1 (ESP32-S3 nodes)
+
+```json
+{"v":1,"id":"node-a1b2c3","ble_count":3,"sensors":{"temp_c":21.4}}
+```
+
+| Key | Meaning on the gateway |
+|-----|------------------------|
+| `v` | schema version; ignored, so later versions with extra keys still parse |
+| `id` | node id string, kept as `node_id` and mapped to a numeric `room_id` (below) |
+| `ble_count` | stored as `people_count` (BLE devices seen = occupancy estimate) |
+| `sensors.temp_c` | stored as `temp_c` (−100 to 200 °C; out-of-range values are ignored); other sensors are ignored |
+
+How `id` becomes `room_id`. The numeric `room_id` is what the map, the API and
+flash persistence key on, and it is stable across reboots:
+
+| `id` sent | `room_id` |
+|-----------|-----------|
+| `"node-"` + 1–7 hex digits, e.g. `"node-a1b2c3"` | the hex value: 10597059 (case-insensitive) |
+| a number, or digits in a string (`101`, `"101"`) | that number (legacy nodes) |
+| any other string (printable ASCII, max 24 chars) | FNV-1a hash in 0x40000000–0x7FFFFFFF |
+
+A node's room is named after its `node_id` until the app renames it. The new schema
+has no `hazard` or `online`. Nodes that detect hazards can still add
+`"hazard":"FIRE"` (and `room_name`, `online`) to the same object.
+
+### Legacy format (still accepted)
 
 ```json
 {"room_id":101,"room_name":"Lab A","people_count":3,"hazard":"NONE","online":true}
@@ -142,6 +171,12 @@ How placement interacts with the rest of the room table:
 * Per room: `x` and `y` (`null` when the room is not placed), `has_coords`, and
   `reported`.
 
+Every room also carries `node_id` (string, `null` for legacy numeric nodes) and
+`temp_c` (number, `null` until a node reports a temperature).
+
+The placement routes accept the node's string id too, for example
+`{"id":"node-a1b2c3","x":245.5,"y":380.0}`.
+
 ### Persistence (internal flash)
 
 The map and the room layout (`room_id`, app-set name, `x`, `y`) are saved to
@@ -182,10 +217,11 @@ stops the firmware at 1792 KB so the firmware can never overlap that area.
 
 ```sh
 python3 tools/sim_esp_nodes.py --discover
-python3 tools/sim_esp_nodes.py 192.168.1.37 --fire 102
+python3 tools/sim_esp_nodes.py 192.168.1.37 --fire node-a1b2c3
+python3 tools/sim_esp_nodes.py 192.168.1.37 --legacy       # old room_id format
 curl -s http://192.168.1.37/api/status | jq
 curl -N http://192.168.1.37/api/events
-echo '{"room_id":7,"people_count":2}' | nc -u -w1 192.168.1.37 5005
+echo '{"v":1,"id":"node-a1b2c3","ble_count":2,"sensors":{"temp_c":21.4}}' | nc -u -w1 192.168.1.37 5005
 ```
 
 ## Layout

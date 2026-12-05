@@ -73,6 +73,9 @@
 #ifndef ROOM_HAZARD_MAX
 #define ROOM_HAZARD_MAX           15           /* bytes, excluding NUL */
 #endif
+#ifndef ROOM_NODE_ID_MAX
+#define ROOM_NODE_ID_MAX          24           /* string node id ("node-a1b2c3"), bytes */
+#endif
 #ifndef ROOM_STALE_TIMEOUT_MS
 #define ROOM_STALE_TIMEOUT_MS     15000u       /* no update for this long -> stale */
 #endif

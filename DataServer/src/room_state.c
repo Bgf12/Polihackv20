@@ -126,6 +126,7 @@ static room_t *alloc_room(uint32_t now_ms)
 static void init_room(room_t *r, uint32_t room_id, uint32_t now_ms)
 {
     memset(r, 0, sizeof *r);
+    r->name_default    = true;
     r->in_use          = true;
     r->room_id         = room_id;
     r->first_seen_ms   = now_ms;
@@ -169,9 +170,19 @@ room_upd_result_t room_state_apply(const room_update_t *u, uint32_t source_ip, u
     char old_hazard[ROOM_HAZARD_MAX + 1];
     memcpy(old_hazard, r->hazard, sizeof old_hazard);
 
+    if (u->node_id[0] != '\0' && strcmp(r->node_id, u->node_id) != 0) {
+        snprintf(r->node_id, sizeof r->node_id, "%s", u->node_id);
+    }
     /* A name chosen in the phone app is never overwritten by telemetry. */
     if (u->has_name && u->name[0] != '\0' && !r->name_locked) {
         copy_name(r->name, sizeof r->name, u->name);
+        r->name_default = false;
+    } else if (r->name_default && r->node_id[0] != '\0') {
+        snprintf(r->name, sizeof r->name, "%s", r->node_id); /* better than "Room 10597059" */
+    }
+    if (u->has_temp) {
+        r->temp_c   = u->temp_c;
+        r->has_temp = true;
     }
     if (u->has_people) {
         r->people_count = u->people_count;
@@ -215,7 +226,101 @@ out:
     return res;
 }
 
-/* Context for the JSON leaf-object callback. */
+/* Keys that identify a node / room in telemetry and placement requests. */
+static const char *const ID_KEYS[] = {"room_id", "id", "node_id", NULL};
+
+static bool is_id_key(const char *key)
+{
+    for (const char *const *k = ID_KEYS; *k != NULL; k++) {
+        if (strcmp(key, *k) == 0) return true;
+    }
+    return false;
+}
+
+bool room_state_parse_id(bool is_string, int64_t num, const char *str,
+                         uint32_t *room_id, char *node_id, size_t node_id_cap)
+{
+    if (node_id_cap > 0) node_id[0] = '\0';
+
+    if (!is_string) {
+        if (num < 0 || num > 0x7FFFFFFFLL) return false;
+        *room_id = (uint32_t)num;
+        return true;
+    }
+    size_t len = strlen(str);
+    if (len == 0) return false;
+
+    /* "101": legacy numeric id sent as a string */
+    size_t d = 0;
+    while (d < len && str[d] >= '0' && str[d] <= '9') d++;
+    if (d == len) {
+        if (len > 10) return false;
+        int64_t v = 0;
+        for (size_t i = 0; i < len; i++) v = v * 10 + (str[i] - '0');
+        if (v > 0x7FFFFFFFLL) return false;
+        *room_id = (uint32_t)v;
+        return true;
+    }
+
+    /* String node id: keep printable ASCII only, no quote/backslash. */
+    if (len >= node_id_cap) return false;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)str[i];
+        if (c <= 0x20u || c >= 0x7Fu || c == '"' || c == '\\') return false;
+        node_id[i] = (char)c;
+    }
+    node_id[len] = '\0';
+
+    /* "node-" + 1..7 hex digits (the MAC suffix): use the hex value. */
+    if (len > 5 && len <= 12 && strncmp(str, "node-", 5) == 0) {
+        uint32_t v = 0;
+        size_t   i = 5;
+        for (; i < len; i++) {
+            char c = str[i];
+            int  h = (c >= '0' && c <= '9') ? c - '0' :
+                     (c >= 'a' && c <= 'f') ? c - 'a' + 10 :
+                     (c >= 'A' && c <= 'F') ? c - 'A' + 10 : -1;
+            if (h < 0) break;
+            v = (v << 4) | (uint32_t)h;
+        }
+        if (i == len) {
+            *room_id = v;
+            return true;
+        }
+    }
+    /* Anything else: FNV-1a, kept above every hex/numeric node id above. */
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < len; i++) {
+        h = (h ^ (uint8_t)str[i]) * 16777619u;
+    }
+    *room_id = 0x40000000u | (h & 0x3FFFFFFFu);
+    return true;
+}
+
+static void set_temp(const jm_value_t *v, room_update_t *u)
+{
+    if (v->type == JM_NUMBER && v->numf >= -100.0 && v->numf <= 200.0) {
+        u->temp_c   = (float)v->numf;
+        u->has_temp = true;
+    }
+}
+
+/* "sensors":{"temp_c":21.4,...}: unknown sensors are ignored. */
+static void parse_sensors(const char *obj, size_t len, room_update_t *u)
+{
+    jm_iter_t  it;
+    jm_value_t v;
+    char       key[24];
+    char       sval[16];
+    if (!jm_obj_begin(&it, obj, len)) return;
+    while (jm_obj_next(&it, key, sizeof key, &v, sval, sizeof sval)) {
+        if (strcmp(key, "temp_c") == 0) {
+            set_temp(&v, u);
+        }
+    }
+}
+
+/* Context for the JSON record callback. */
 typedef struct {
     uint32_t    source_ip;
     uint32_t    now_ms;
@@ -232,7 +337,7 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
     jm_value_t    v;
     char          key[24];
     char          sval[ROOM_NAME_MAX * 2 + 1]; /* allow for multi-byte UTF-8 */
-    bool          has_id = false;
+    bool          has_id = false, bad_id = false;
 
     memset(&u, 0, sizeof u);
     if (!jm_obj_begin(&it, obj, len)) {
@@ -241,22 +346,15 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
         return true;
     }
     while (jm_obj_next(&it, key, sizeof key, &v, sval, sizeof sval)) {
-        if (strcmp(key, "room_id") == 0 || strcmp(key, "id") == 0) {
-            int64_t id = -1;
-            if (v.type == JM_NUMBER) {
-                id = v.num;
-            } else if (v.type == JM_STRING) { /* tolerate "101" */
-                id = 0;
-                for (const char *c = sval; *c >= '0' && *c <= '9'; c++) {
-                    id = id * 10 + (*c - '0');
-                    if (id > 0xFFFFFFFFLL) break;
-                }
-                if (sval[0] < '0' || sval[0] > '9') id = -1;
-            }
-            if (id >= 0 && id <= 0x7FFFFFFFLL) {
-                u.room_id = (uint32_t)id;
-                has_id    = true;
-            }
+        if (is_id_key(key)) {
+            has_id = (v.type == JM_NUMBER || v.type == JM_STRING) &&
+                     room_state_parse_id(v.type == JM_STRING, v.num, sval,
+                                         &u.room_id, u.node_id, sizeof u.node_id);
+            bad_id = !has_id;
+        } else if (strcmp(key, "sensors") == 0 && v.type == JM_OTHER && v.raw[0] == '{') {
+            parse_sensors(v.raw, v.raw_len, &u);
+        } else if (strcmp(key, "temp_c") == 0) {   /* flat alias of sensors.temp_c */
+            set_temp(&v, &u);
         } else if (strcmp(key, "room_name") == 0 || strcmp(key, "name") == 0) {
             if (v.type == JM_STRING) {
                 snprintf(u.name, sizeof u.name, "%s", sval);
@@ -269,7 +367,8 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
                 }
                 u.has_name = true;
             }
-        } else if (strcmp(key, "people_count") == 0 || strcmp(key, "people") == 0) {
+        } else if (strcmp(key, "people_count") == 0 || strcmp(key, "people") == 0 ||
+                   strcmp(key, "ble_count") == 0) {
             if (v.type == JM_NUMBER) {
                 int64_t pc = v.num;
                 if (pc < 0) pc = 0;
@@ -300,7 +399,7 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
     }
     if (!has_id) {
         ctx->rejected++;
-        ctx->err = "missing room_id";
+        ctx->err = bad_id ? "invalid id" : "missing room_id";
         return true;
     }
     switch (room_state_apply(&u, ctx->source_ip, ctx->now_ms)) {
@@ -323,7 +422,7 @@ int room_state_ingest_json(const char *json, size_t len, uint32_t source_ip,
                            uint32_t now_ms, const char **err)
 {
     ingest_ctx_t ctx = {.source_ip = source_ip, .now_ms = now_ms};
-    int objs = jm_for_each_leaf_object(json, len, ingest_object_cb, &ctx);
+    int objs = jm_for_each_record(json, len, ID_KEYS, ingest_object_cb, &ctx);
 
     if (objs < 0) {
         if (err) *err = "malformed JSON";
@@ -376,9 +475,16 @@ room_upd_result_t room_state_set_location(const room_location_t *loc, uint32_t n
         log_printf("[rooms] room %lu created from the map (waiting for its node)\r\n",
                    (unsigned long)loc->room_id);
     }
+    if (loc->node_id[0] != '\0' && r->node_id[0] == '\0') {
+        snprintf(r->node_id, sizeof r->node_id, "%s", loc->node_id);
+        if (r->name_default) {
+            snprintf(r->name, sizeof r->name, "%s", r->node_id);
+        }
+    }
     if (loc->has_name && loc->name[0] != '\0') {
         copy_name(r->name, sizeof r->name, loc->name);
-        r->name_locked = true;
+        r->name_locked  = true;
+        r->name_default = false;
     }
     if (loc->clear_xy) {
         r->has_coords = false;
@@ -402,24 +508,6 @@ typedef struct {
     room_loc_result_t *res;
 } loc_ctx_t;
 
-static bool parse_id(const jm_value_t *v, const char *sval, uint32_t *out)
-{
-    int64_t id = -1;
-    if (v->type == JM_NUMBER) {
-        id = v->num;
-    } else if (v->type == JM_STRING && sval[0] >= '0' && sval[0] <= '9') {
-        id = 0;
-        for (const char *c = sval; *c >= '0' && *c <= '9' && id <= 0xFFFFFFFFLL; c++) {
-            id = id * 10 + (*c - '0');
-        }
-    }
-    if (id < 0 || id > 0x7FFFFFFFLL) {
-        return false;
-    }
-    *out = (uint32_t)id;
-    return true;
-}
-
 static bool location_object_cb(const char *obj, size_t len, void *vctx)
 {
     loc_ctx_t         *ctx = (loc_ctx_t *)vctx;
@@ -440,8 +528,10 @@ static bool location_object_cb(const char *obj, size_t len, void *vctx)
         return true;
     }
     while (jm_obj_next(&it, key, sizeof key, &v, sval, sizeof sval)) {
-        if (strcmp(key, "room_id") == 0 || strcmp(key, "id") == 0) {
-            has_id = parse_id(&v, sval, &loc.room_id);
+        if (is_id_key(key)) {
+            has_id = (v.type == JM_NUMBER || v.type == JM_STRING) &&
+                     room_state_parse_id(v.type == JM_STRING, v.num, sval,
+                                         &loc.room_id, loc.node_id, sizeof loc.node_id);
         } else if (strcmp(key, "room_name") == 0 || strcmp(key, "name") == 0) {
             if (v.type == JM_STRING) {
                 copy_name(loc.name, sizeof loc.name, sval);
@@ -521,7 +611,7 @@ void room_state_location_json(const char *json, size_t len, uint32_t default_id,
 {
     loc_ctx_t ctx = {.default_id = default_id, .now_ms = now_ms, .res = res};
     memset(res, 0, sizeof *res);
-    int objs = jm_for_each_leaf_object(json, len, location_object_cb, &ctx);
+    int objs = jm_for_each_record(json, len, ID_KEYS, location_object_cb, &ctx);
     if (objs < 0) {
         res->err = "malformed JSON";
     } else if (objs == 0) {
@@ -720,7 +810,7 @@ static void jw_string(jw_t *w, const char *s)
     jw_printf(w, "\"");
 }
 
-/* Map coordinate with 2 decimals, trailing zeros trimmed (no printf %f:
+/* Fixed-point number (map coordinate, temperature): 2 decimals, trailing zeros trimmed (no printf %f:
  * newlib's float formatting would pull in malloc). */
 static void jw_coord(jw_t *w, float v)
 {
@@ -744,8 +834,20 @@ static void jw_room(jw_t *w, const room_t *r, uint32_t now_ms)
     bool        haz   = hazard_active(r);
     const char *state = haz ? "BLOCKED" : (stale ? "UNKNOWN" : "SAFE");
 
-    jw_printf(w, "{\"room_id\":%lu,\"room_name\":", (unsigned long)r->room_id);
+    jw_printf(w, "{\"room_id\":%lu,\"node_id\":", (unsigned long)r->room_id);
+    if (r->node_id[0] != '\0') {
+        jw_string(w, r->node_id);
+    } else {
+        jw_printf(w, "null");
+    }
+    jw_printf(w, ",\"room_name\":");
     jw_string(w, r->name);
+    jw_printf(w, ",\"temp_c\":");
+    if (r->has_temp) {
+        jw_coord(w, r->temp_c);
+    } else {
+        jw_printf(w, "null");
+    }
     jw_printf(w,
               ",\"people_count\":%u,\"hazard\":\"%s\",\"stale\":%s,\"online\":%s,"
               "\"state\":\"%s\",\"last_seen_ago_ms\":%lu,\"hazard_for_ms\":%lu,"

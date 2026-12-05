@@ -16,6 +16,11 @@
  *    because the sensor node burned down).
  *  - SAFE = no hazard and not stale; UNKNOWN = no hazard but stale.
  *
+ * Node identity: ESP32-S3 nodes send a string id ("node-a1b2c3"). It is
+ * kept as node_id and mapped to a stable numeric room_id (see
+ * room_state_parse_id()), so the map, persistence and the API keep using
+ * room_id. Legacy nodes sending a numeric room_id still work.
+ *
  * Map placement (set by the phone app, never by sensor telemetry):
  *  - x / y are in the coordinate system of the stored floor-plan SVG (its
  *    viewBox user units); has_coords=false until the app places the room.
@@ -60,11 +65,17 @@ typedef struct {
     bool     has_coords;
     bool     name_locked;                 /* name set by the app */
     bool     reported;                    /* node has sent telemetry at least once */
+    bool     name_default;                /* name is the generated placeholder */
+    /* --- node identity + sensors (telemetry schema v1) --- */
+    char     node_id[ROOM_NODE_ID_MAX + 1]; /* "" for legacy numeric nodes */
+    float    temp_c;                      /* sensors.temp_c */
+    bool     has_temp;
 } room_t;
 
 /** Placement update from the app (POST /api/room/location). */
 typedef struct {
     uint32_t room_id;
+    char     node_id[ROOM_NODE_ID_MAX + 1]; /* "" if addressed by number */
     bool     has_name;
     char     name[ROOM_NAME_MAX + 1];
     bool     has_xy;                      /* set x/y (and has_coords=true) */
@@ -97,11 +108,13 @@ typedef struct {
 /** Partial update as decoded from one JSON object. */
 typedef struct {
     uint32_t room_id;
-    bool     has_name, has_people, has_hazard, has_online;
+    char     node_id[ROOM_NODE_ID_MAX + 1]; /* "" if the node sent a numeric id */
+    bool     has_name, has_people, has_hazard, has_online, has_temp;
     char     name[ROOM_NAME_MAX + 1];
-    uint16_t people_count;
+    uint16_t people_count;                /* people_count, or ble_count */
     char     hazard[ROOM_HAZARD_MAX + 1];
     bool     online;
+    float    temp_c;
 } room_update_t;
 
 typedef enum {
@@ -120,6 +133,17 @@ typedef struct {
 } room_loc_result_t;
 
 void              room_state_init(void);
+
+/**
+ * Map an id value to a room_id:
+ *  - a number, or a string of digits     -> that number (legacy nodes)
+ *  - "node-" + 1..7 hex digits           -> that hex value ("node-a1b2c3" -> 10597059)
+ *  - any other string                    -> FNV-1a hash in 0x40000000..0x7FFFFFFF
+ * String ids are copied (printable ASCII only) to node_id ("" for numbers).
+ * @return false if the value cannot be an id.
+ */
+bool room_state_parse_id(bool is_string, int64_t num, const char *str,
+                         uint32_t *room_id, char *node_id, size_t node_id_cap);
 
 /** Apply one update; now_ms = HAL_GetTick(). */
 room_upd_result_t room_state_apply(const room_update_t *u, uint32_t source_ip, uint32_t now_ms);
