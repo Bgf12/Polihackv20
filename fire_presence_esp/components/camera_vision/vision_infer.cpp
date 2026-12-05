@@ -4,42 +4,93 @@
 #include "config.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include <string.h>
 
 static const char *TAG = "vision_infer";
 
 #if VISION_MODEL_AVAILABLE
+/* third-party SDK headers: do not report their warnings */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcpp"
+#pragma GCC diagnostic ignored "-Wextra"
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#pragma GCC diagnostic ignored "-Wtype-limits"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include VISION_MODEL_HEADER
+#pragma GCC diagnostic pop
+#include "esp_heap_caps.h"
 
-static_assert(EI_CLASSIFIER_INPUT_WIDTH == VISION_IMG_W && EI_CLASSIFIER_INPUT_HEIGHT == VISION_IMG_H,
-              "model input must be 96x96 (VISION_IMG_W/H)");
+#define EI_W EI_CLASSIFIER_INPUT_WIDTH
+#define EI_H EI_CLASSIFIER_INPUT_HEIGHT
+
+static_assert(EI_W <= VISION_IMG_W && EI_H <= VISION_IMG_H,
+              "model input must not be larger than the camera frame (VISION_IMG_W/H)");
 static_assert(EI_CLASSIFIER_OBJECT_DETECTION == 1, "a FOMO object-detection model is expected");
 
-static const uint8_t *s_img;
+static uint8_t s_in[EI_W * EI_H];   /* model-sized copy of the frame (small, internal RAM) */
 
 /* EI wants packed RGB as float; grayscale -> r = g = b */
 static int get_data(size_t offset, size_t length, float *out)
 {
     for (size_t i = 0; i < length; i++) {
-        uint32_t g = s_img[offset + i];
+        uint32_t g = s_in[offset + i];
         out[i] = (float)((g << 16) | (g << 8) | g);
     }
     return 0;
 }
 
+/* Box-average downscale VISION_IMG_W x VISION_IMG_H -> EI_W x EI_H */
+static void downscale(const uint8_t *src)
+{
+    for (int y = 0; y < EI_H; y++) {
+        int y0 = y * VISION_IMG_H / EI_H, y1 = (y + 1) * VISION_IMG_H / EI_H;
+        for (int x = 0; x < EI_W; x++) {
+            int x0 = x * VISION_IMG_W / EI_W, x1 = (x + 1) * VISION_IMG_W / EI_W;
+            uint32_t sum = 0;
+            for (int yy = y0; yy < y1; yy++)
+                for (int xx = x0; xx < x1; xx++) sum += src[yy * VISION_IMG_W + xx];
+            s_in[y * EI_W + x] = (uint8_t)(sum / ((y1 - y0) * (x1 - x0)));
+        }
+    }
+}
+
+/* Edge Impulse allocations (tensor arena etc.): large blocks go to PSRAM,
+ * overriding the SDK's weak malloc-based defaults. */
+void *ei_malloc(size_t size)
+{
+    void *p = NULL;
+    if (VISION_EI_ARENA_IN_PSRAM && size >= VISION_EI_PSRAM_MIN_BYTES) {
+        p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+    return p ? p : heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+}
+void *ei_calloc(size_t n, size_t size)
+{
+    void *p = ei_malloc(n * size);
+    if (p) memset(p, 0, n * size);
+    return p;
+}
+void ei_free(void *ptr) { heap_caps_free(ptr); }
+
 extern "C" esp_err_t vision_infer_init(void)
 {
-    ESP_LOGI(TAG, "model %s: input %dx%d, %d label(s)", VISION_MODEL_PROJECT_NAME,
-             EI_CLASSIFIER_INPUT_WIDTH, EI_CLASSIFIER_INPUT_HEIGHT, EI_CLASSIFIER_LABEL_COUNT);
+    ESP_LOGI(TAG, "model %s: input %dx%d (camera %dx%d is downscaled), %d label(s), first: \"%s\"",
+             VISION_MODEL_PROJECT_NAME, EI_W, EI_H, VISION_IMG_W, VISION_IMG_H,
+             EI_CLASSIFIER_LABEL_COUNT, ei_classifier_inferencing_categories[0]);
+    ESP_LOGI(TAG, "tensor arena %s (blocks >= %d B), ESP-NN off (reference kernels)",
+             VISION_EI_ARENA_IN_PSRAM ? "in PSRAM" : "in internal RAM", VISION_EI_PSRAM_MIN_BYTES);
     return ESP_OK;
 }
 
 extern "C" esp_err_t vision_infer_run(const uint8_t *gray, ct_point_t *out, size_t max,
                                       size_t *n, uint32_t *infer_ms)
 {
+    if (EI_W == VISION_IMG_W && EI_H == VISION_IMG_H) memcpy(s_in, gray, sizeof(s_in));
+    else downscale(gray);
+
     signal_t sig;
-    sig.total_length = EI_CLASSIFIER_INPUT_WIDTH * EI_CLASSIFIER_INPUT_HEIGHT;
+    sig.total_length = EI_W * EI_H;
     sig.get_data = &get_data;
-    s_img = gray;
 
     ei_impulse_result_t res = {};
     int64_t t0 = esp_timer_get_time();
@@ -50,12 +101,14 @@ extern "C" esp_err_t vision_infer_run(const uint8_t *gray, ct_point_t *out, size
         ESP_LOGD(TAG, "run_classifier error %d", (int)e);
         return ESP_FAIL;
     }
+    /* centroids back in camera (96x96) pixel coordinates */
+    const float sx = (float)VISION_IMG_W / EI_W, sy = (float)VISION_IMG_H / EI_H;
     size_t k = 0;
     for (size_t i = 0; i < res.bounding_boxes_count && k < max; i++) {
         const ei_impulse_result_bounding_box_t &bb = res.bounding_boxes[i];
         if (bb.value < VISION_MIN_CONFIDENCE) continue;
-        out[k].x = bb.x + bb.width / 2.0f;
-        out[k].y = bb.y + bb.height / 2.0f;
+        out[k].x = (bb.x + bb.width / 2.0f) * sx;
+        out[k].y = (bb.y + bb.height / 2.0f) * sy;
         k++;
     }
     *n = k;

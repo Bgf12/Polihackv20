@@ -11,8 +11,9 @@ extern "C" {
 
 /* ESP_ERR_NOT_FOUND when no model is compiled in. */
 esp_err_t   vision_infer_init(void);
-/* gray: VISION_IMG_W x VISION_IMG_H bytes. Writes centroids above the
- * confidence threshold in 96x96 pixel coordinates. */
+/* gray: VISION_IMG_W x VISION_IMG_H bytes (downscaled to the model input
+ * inside). Writes centroids above the
+ * confidence threshold in VISION_IMG_W x VISION_IMG_H pixel coordinates. */
 esp_err_t   vision_infer_run(const uint8_t *gray, ct_point_t *out, size_t max,
                              size_t *n, uint32_t *infer_ms);
 const char *vision_infer_model_name(void);

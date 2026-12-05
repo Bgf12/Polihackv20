@@ -9,6 +9,7 @@
 #include "sensor_table.h"
 #include "telemetry.h"
 #include "uplink.h"
+#include "gateway_discovery.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_heap_caps.h"
@@ -152,6 +153,7 @@ void app_main(void)
     ESP_ERROR_CHECK(uplink_init());
     ESP_ERROR_CHECK(mesh_net_init(&cb));
     ESP_ERROR_CHECK(mesh_net_start());
+    ESP_ERROR_CHECK(gateway_discovery_init());   /* needs lwIP, started by mesh_net_init */
     ESP_ERROR_CHECK(ble_scanner_init());
     ESP_ERROR_CHECK(ble_scanner_start());
 

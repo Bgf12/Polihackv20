@@ -12,11 +12,18 @@ The spec is `../claude.md`. Every tunable lives in
 - PlatformIO Core 6.2.0, `espressif32@6.13.0`, ESP-IDF v5.5.3 (pinned in `platformio.ini`)
 - Credentials: copy `components/app_config/include/secrets.example.h` to
   `secrets.h` (git-ignored) and edit it.
-- Edge Impulse model: unzip the "C++ library" export into
-  `components/camera_vision/ei_model/` (so that `ei_model/edge-impulse-sdk/`
-  exists) and set the project name in `components/camera_vision/vision_model.h`.
-  Without a model, the camera still runs but vision reports itself unhealthy and
-  is left out of every report.
+- Edge Impulse model: the SDK and model live in `components/camera_vision/ei_model/`
+  (`edge-impulse-sdk/`, `model-parameters/`, `tflite-model/`, taken from the
+  `src/` folder of an Arduino or C++ library export). They are compiled by
+  `components/camera_vision/ei_lib/`. The model's name and assumptions are in
+  `components/camera_vision/vision_model.h`. The input size comes from the
+  model: the 96x96 camera frame is downscaled to it, and centroids are scaled
+  back to 96x96 coordinates. Without `ei_model/`, vision reports unhealthy.
+- Current model: Edge Impulse project 241127 "esp32-cam-object-detection",
+  FOMO int8, 48x48 grayscale, label "Human". It was trained on an ESP32-CAM
+  view of whole people, **not** on overhead views of heads, so retrain it on
+  overhead doorway images for real counting. ESP-NN is off because this export
+  has no ESP32-S3 assembly kernels.
 - After editing `sdkconfig.defaults`, delete `sdkconfig.seeed_xiao_esp32s3`.
 - `pio run -t upload && pio device monitor`
 - Tracker host test: `gcc -std=c11 -Wall -Wextra -I components/centroid_tracker/include

@@ -9,6 +9,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "cJSON.h"
+#include "gateway_discovery.h"
 #include "lwip/sockets.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -31,7 +32,22 @@ static int     s_batch_rooms;
 static int64_t s_batch_start_ms;
 
 static uint32_t s_dgrams_sent, s_send_err, s_dropped, s_bad_msgs;
-static uint32_t s_replies_ok, s_replies_err;
+static uint32_t s_replies_ok, s_replies_err, s_missing, s_no_gw;
+static uint32_t s_consecutive_missing;
+static bool     s_awaiting_reply, s_last_reply_ok;
+static int64_t  s_reply_deadline_ms;
+static char     s_gw_ip[GW_IP_STR_LEN];
+static gw_ip_source_t s_gw_src;
+
+static const char *gw_src_name(gw_ip_source_t s)
+{
+    switch (s) {
+    case GW_SRC_BEACON:    return "beacon";
+    case GW_SRC_FALLBACK:  return "fallback";
+    case GW_SRC_RESOLVING: return "resolving";
+    default:               return "none";
+    }
+}
 static int64_t  s_last_stats_ms;
 
 static const char *const s_reserved[] = {
@@ -153,7 +169,7 @@ static bool socket_open(void)
         return false;
     }
     fcntl(s_sock, F_SETFL, fcntl(s_sock, F_GETFL, 0) | O_NONBLOCK);
-    ESP_LOGI(TAG, "active -> gateway %s:%d", GW_FALLBACK_IP, GW_UDP_PORT);
+    ESP_LOGI(TAG, "active (gateway resolved per datagram via discovery, port %d)", GW_UDP_PORT);
     return true;
 }
 
@@ -166,6 +182,8 @@ static void teardown(void)
     }
     s_batch_len = 0;
     s_batch_rooms = 0;
+    s_awaiting_reply = false;
+    s_consecutive_missing = 0;
     xQueueReset(s_q);
 }
 
@@ -174,16 +192,34 @@ static void flush(void)
     if (s_batch_rooms == 0) return;
     s_batch[s_batch_len++] = ']';
 
+    gw_ip_source_t src;
+    char ip[GW_IP_STR_LEN];
+    if (gateway_discovery_get_ip(ip, &src) != ESP_OK) {
+        s_no_gw++;   /* first seconds after boot: no beacon yet, fallback not due */
+        ESP_LOGD(TAG, "no gateway IP yet, %d room(s) dropped", s_batch_rooms);
+        s_batch_len = 0;
+        s_batch_rooms = 0;
+        return;
+    }
+    if (strcmp(ip, s_gw_ip) != 0 || src != s_gw_src) {
+        ESP_LOGI(TAG, "gateway now %s:%d (%s)", ip, GW_UDP_PORT, gw_src_name(src));
+        strlcpy(s_gw_ip, ip, sizeof(s_gw_ip));
+        s_gw_src = src;
+    }
     struct sockaddr_in dst = { .sin_family = AF_INET, .sin_port = htons(GW_UDP_PORT) };
-    inet_pton(AF_INET, GW_FALLBACK_IP, &dst.sin_addr);
+    inet_pton(AF_INET, ip, &dst.sin_addr);
     int r = sendto(s_sock, s_batch, s_batch_len, 0, (struct sockaddr *)&dst, sizeof(dst));
     if (r < 0) {
         s_send_err++;
         ESP_LOGD(TAG, "sendto failed: errno %d", errno);   /* R6: normal, low severity */
     } else {
         s_dgrams_sent++;
+        if (!s_awaiting_reply) {   /* one outstanding reply check at a time */
+            s_awaiting_reply = true;
+            s_reply_deadline_ms = now_ms() + GW_REPLY_TIMEOUT_MS;
+        }
         ESP_LOGI(TAG, "sent %d room(s), %u bytes -> %s:%d", s_batch_rooms,
-                 (unsigned)s_batch_len, GW_FALLBACK_IP, GW_UDP_PORT);
+                 (unsigned)s_batch_len, ip, GW_UDP_PORT);
         ESP_LOGD(TAG, "%.*s", (int)s_batch_len, s_batch);
     }
     s_batch_len = 0;
@@ -216,7 +252,10 @@ static void read_replies(void)
         buf[r] = '\0';
         cJSON *j = cJSON_Parse(buf);
         const cJSON *ok = j ? cJSON_GetObjectItemCaseSensitive(j, "ok") : NULL;
-        if (cJSON_IsTrue(ok)) {
+        s_awaiting_reply = false;
+        s_consecutive_missing = 0;
+        s_last_reply_ok = cJSON_IsTrue(ok);
+        if (s_last_reply_ok) {
             s_replies_ok++;
         } else {
             s_replies_err++;
@@ -226,17 +265,30 @@ static void read_replies(void)
     }
 }
 
+/* R9/R11: replies are never waited for; a missing one is only counted */
+static void check_reply_timeout(void)
+{
+    if (!s_awaiting_reply || now_ms() < s_reply_deadline_ms) return;
+    s_awaiting_reply = false;
+    s_missing++;
+    if (++s_consecutive_missing >= GW_MISSING_REPLIES_RERESOLVE) {
+        s_consecutive_missing = 0;
+        gateway_discovery_notify_failure();
+    }
+}
+
 static void log_stats(void)
 {
     int64_t now = now_ms();
     if (now - s_last_stats_ms < UPLINK_STATS_LOG_MS) return;
     s_last_stats_ms = now;
-    uint32_t replies = s_replies_ok + s_replies_err;
-    ESP_LOGI(TAG, "gw %s:%d sent=%lu send_err=%lu replies ok=%lu err=%lu missing=%lu dropped=%lu bad=%lu",
-             GW_FALLBACK_IP, GW_UDP_PORT, (unsigned long)s_dgrams_sent, (unsigned long)s_send_err,
-             (unsigned long)s_replies_ok, (unsigned long)s_replies_err,
-             (unsigned long)(s_dgrams_sent > replies ? s_dgrams_sent - replies : 0),
-             (unsigned long)s_dropped, (unsigned long)s_bad_msgs);
+    ESP_LOGI(TAG, "gw %s:%d (%s) sent=%lu send_err=%lu replies ok=%lu err=%lu last_ok=%d "
+                  "missing=%lu (in a row %lu) no_gw=%lu dropped=%lu bad=%lu",
+             s_gw_ip[0] ? s_gw_ip : "-", GW_UDP_PORT, gw_src_name(s_gw_src),
+             (unsigned long)s_dgrams_sent, (unsigned long)s_send_err,
+             (unsigned long)s_replies_ok, (unsigned long)s_replies_err, s_last_reply_ok,
+             (unsigned long)s_missing, (unsigned long)s_consecutive_missing,
+             (unsigned long)s_no_gw, (unsigned long)s_dropped, (unsigned long)s_bad_msgs);
 }
 
 static void uplink_task(void *arg)
@@ -270,6 +322,7 @@ static void uplink_task(void *arg)
         }
         if (s_batch_rooms && now_ms() - s_batch_start_ms >= UPLINK_BATCH_MS) flush();
         read_replies();
+        check_reply_timeout();
         log_stats();
     }
 }

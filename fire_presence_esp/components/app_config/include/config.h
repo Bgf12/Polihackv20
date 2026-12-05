@@ -73,6 +73,8 @@
 #define VISION_MAX_DETECTIONS     16
 #define VISION_LOG_MS             1000    /* periodic vision log / centroid log rate */
 #define VISION_FPS_SMOOTHING      0.2f    /* EMA weight of the newest frame */
+#define VISION_EI_ARENA_IN_PSRAM  1       /* EI tensor arena in PSRAM (saves internal RAM) */
+#define VISION_EI_PSRAM_MIN_BYTES 4096    /* EI blocks this big or larger go to PSRAM */
 
 /* ===== Tracker + line crossing (R14, R15) ============================= */
 #define TRACKER_MAX_TRACKS        8       /* also fixed in centroid_tracker.h */
@@ -94,8 +96,17 @@
 #define TELEMETRY_MAX_VALUES      16     /* sensor values gathered per report */
 
 /* ===== Gateway / uplink (R5, R11) ===================================== */
-#define GW_FALLBACK_IP            "192.168.0.102"  /* beacon (Stage 4a) overrides */
+#define GW_FALLBACK_IP            "192.168.0.102"  /* used if no beacon; a beacon overrides */
 #define GW_UDP_PORT               5005
+
+/* ===== Gateway discovery (R9) ========================================= */
+#define GW_DISCOVERY_PORT         5006
+#define GW_SERVICE_NAME           "room-gateway"
+#define GW_DISCOVERY_TIMEOUT_S    5      /* no beacon this long -> fallback IP */
+#define GW_DISCOVERY_RECV_TIMEOUT_MS 1000
+#define GW_BEACON_BUF             512
+#define GW_REPLY_TIMEOUT_MS       1000   /* no reply within this -> one "missing" */
+#define GW_MISSING_REPLIES_RERESOLVE 5   /* N missing in a row -> re-resolve */
 #define UPLINK_BATCH_MS           500    /* flush a batch after this long ... */
 #define UPLINK_DGRAM_TARGET       1200   /* ... or before exceeding this size */
 #define UPLINK_ROOM_MAX_LEN       384    /* one mapped room object */
@@ -132,6 +143,7 @@
  * cam_task       Kconfig  -    1     esp32-camera driver (CONFIG_CAMERA_CORE1)
  * mesh_rx        4096    5     0     mesh_net  (blocks in esp_mesh_recv)
  * uplink         4096    4     0     uplink    (root only; cJSON + UDP, non-blocking)
+ * gw_disc        4096    3     0     gateway_discovery (UDP 5006, 1 s recv timeout)
  * report         4096    3     0     main.c    (telemetry every REPORT_INTERVAL_MS)
  * sensors        4096    2     0     main.c    (sensor_registry_sample_all)
  * serial_json    4096    1     0     main.c    (1 s JSON line + diagnostics; only
@@ -151,6 +163,8 @@
 #define MESH_RX_TASK_PRIO         5
 #define UPLINK_TASK_STACK         4096
 #define UPLINK_TASK_PRIO          4
+#define DISCOVERY_TASK_STACK      4096
+#define DISCOVERY_TASK_PRIO       3
 #define REPORT_TASK_STACK         4096
 #define REPORT_TASK_PRIO          3
 #define SENSOR_TASK_STACK         4096
