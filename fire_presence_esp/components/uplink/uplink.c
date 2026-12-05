@@ -36,8 +36,25 @@ static int64_t  s_last_stats_ms;
 
 static const char *const s_reserved[] = {
     "room_id", "id", "room_name", "name", "people_count", "people",
-    "hazard", "online", "rooms",
+    "hazard", "online", "rooms", "ble_devices", "vision_entries", "vision_exits",
 };
+
+/* contract A "vision" -> true + values only if all three are valid integers */
+static bool parse_vision(const cJSON *root, unsigned long *in, unsigned long *out, unsigned long *occ)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, "vision");
+    const cJSON *e = cJSON_GetObjectItemCaseSensitive(v, "entries");
+    const cJSON *x = cJSON_GetObjectItemCaseSensitive(v, "exits");
+    const cJSON *o = cJSON_GetObjectItemCaseSensitive(v, "occupancy");
+    if (!cJSON_IsNumber(e) || !cJSON_IsNumber(x) || !cJSON_IsNumber(o) ||
+        e->valuedouble < 0 || x->valuedouble < 0 || o->valuedouble < 0) {
+        return false;
+    }
+    *in = (unsigned long)e->valuedouble;
+    *out = (unsigned long)x->valuedouble;
+    *occ = (unsigned long)o->valuedouble;
+    return true;
+}
 
 static inline int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
 
@@ -82,10 +99,29 @@ static int map_to_room(const char *json, size_t len, char *out, size_t cap)
         !cJSON_IsNumber(bc) || bc->valuedouble < 0) {
         goto done;
     }
-    n = snprintf(out, cap,
-                 "{\"room_id\":%lu,\"room_name\":\"%s\",\"people_count\":%lu,\"online\":true",
-                 (unsigned long)room_id, id->valuestring, (unsigned long)bc->valuedouble);
+    unsigned long ble = (unsigned long)bc->valuedouble, v_in, v_out, v_occ;
+    bool vision = parse_vision(root, &v_in, &v_out, &v_occ);
+
+    n = snprintf(out, cap, "{\"room_id\":%lu,\"room_name\":\"%s\",\"online\":true,\"ble_devices\":%lu",
+                 (unsigned long)room_id, id->valuestring, ble);
     if (n < 0 || (size_t)n >= cap) { n = 0; goto done; }
+
+    /* people_count per PEOPLE_COUNT_SOURCE; omitted (not faked) if unknown */
+    bool have_people = true;
+    unsigned long people = ble;
+#if PEOPLE_COUNT_SOURCE == PEOPLE_COUNT_SOURCE_AUTO
+    if (vision) people = v_occ;
+#elif PEOPLE_COUNT_SOURCE == PEOPLE_COUNT_SOURCE_VISION
+    have_people = vision;
+    people = v_occ;
+#endif
+    int w = 0;
+    if (have_people) w = snprintf(out + n, cap - n, ",\"people_count\":%lu", people);
+    if (w >= 0 && (size_t)(n + w) < cap) n += w;
+    if (vision) {
+        w = snprintf(out + n, cap - n, ",\"vision_entries\":%lu,\"vision_exits\":%lu", v_in, v_out);
+        if (w >= 0 && (size_t)(n + w) < cap) n += w;
+    }
 
     /* flatten sensors generically; hazard is never sent from here */
     const cJSON *sensors = cJSON_GetObjectItemCaseSensitive(root, "sensors");
@@ -242,7 +278,7 @@ esp_err_t uplink_init(void)
 {
     s_q = xQueueCreate(UPLINK_QUEUE_LEN, sizeof(uplink_msg_t));
     if (!s_q) return ESP_ERR_NO_MEM;
-    if (xTaskCreate(uplink_task, "uplink", UPLINK_TASK_STACK, NULL, UPLINK_TASK_PRIO, NULL) != pdPASS) {
+    if (xTaskCreatePinnedToCore(uplink_task, "uplink", UPLINK_TASK_STACK, NULL, UPLINK_TASK_PRIO, NULL, CORE_NET) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;

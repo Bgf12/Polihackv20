@@ -105,7 +105,7 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
 {
     switch (ev->type) {
     case BLE_GAP_EVENT_DISC:
-        table_seen(&ev->disc.addr);
+        if (ev->disc.rssi > BLE_RSSI_MIN_DBM) table_seen(&ev->disc.addr);   /* weaker: ignored */
         break;
     case BLE_GAP_EVENT_DISC_COMPLETE:   /* e.g. stopped by the stack: restart */
         ESP_LOGI(TAG, "scan complete (reason %d), restarting", ev->disc_complete.reason);
@@ -150,7 +150,7 @@ esp_err_t ble_scanner_init(void)
     }
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.reset_cb = on_reset;
-    ESP_LOGI(TAG, "init: table %d entries, expiry %d s", BLE_TABLE_SIZE, BLE_EXPIRY_S);
+    ESP_LOGI(TAG, "init: table %d entries, TTL %d s, RSSI > %d dBm", BLE_TABLE_SIZE, BLE_EXPIRY_S, BLE_RSSI_MIN_DBM);
     return ESP_OK;
 }
 

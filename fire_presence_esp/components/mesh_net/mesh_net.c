@@ -179,8 +179,8 @@ esp_err_t mesh_net_init(const mesh_net_callbacks_t *cb)
     memcpy(cfg.mesh_ap.password, MESH_AP_PASSWORD, strlen(MESH_AP_PASSWORD));
     ESP_ERROR_CHECK(esp_mesh_set_config(&cfg));
 
-    BaseType_t ok = xTaskCreate(mesh_rx_task, "mesh_rx", MESH_RX_TASK_STACK, NULL,
-                                MESH_RX_TASK_PRIO, NULL);
+    BaseType_t ok = xTaskCreatePinnedToCore(mesh_rx_task, "mesh_rx", MESH_RX_TASK_STACK, NULL,
+                                            MESH_RX_TASK_PRIO, NULL, CORE_NET);
     ESP_ERROR_CHECK(ok == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
 
     ESP_LOGI(TAG, "init done, %s, router \"%s\" ch %d", s_node_id, MESH_ROUTER_SSID, MESH_CHANNEL);

@@ -1,20 +1,27 @@
-/* Wiring only: init components, start tasks, connect mesh events to uplink. */
+/* Wiring only: init components, start pinned tasks, connect mesh events to uplink. */
+#include <stdio.h>
 #include <string.h>
 #include "config.h"
 #include "mesh_net.h"
 #include "ble_scanner.h"
+#include "camera_vision.h"
 #include "sensor_registry.h"
 #include "sensor_table.h"
 #include "telemetry.h"
 #include "uplink.h"
 #include "esp_log.h"
 #include "esp_random.h"
+#include "esp_heap_caps.h"
+#include "esp_psram.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
 static const char *TAG = "main";
 static volatile bool s_root_has_ip;
+static TaskHandle_t s_report_task, s_sensor_task, s_serial_task;
+
+/* ---------- mesh callbacks ---------- */
 
 static void on_root_rx(const uint8_t mac[6], const uint8_t *data, size_t len)
 {
@@ -33,6 +40,8 @@ static void on_root_ip(bool has_ip)
     s_root_has_ip = has_ip;
     uplink_set_active(has_ip && mesh_net_is_root());
 }
+
+/* ---------- tasks (all core 0; vision runs on core 1) ---------- */
 
 static void sensor_task(void *arg)
 {
@@ -53,13 +62,61 @@ static void report_task(void *arg)
         size_t n = telemetry_build_report(buf, sizeof(buf));
         if (n == 0) continue;
         esp_err_t err = mesh_net_send_to_root((const uint8_t *)buf, n);
-
-        mesh_net_status_t st;
-        mesh_net_get_status(&st);
-        ESP_LOGI(TAG, "%s | layer=%d root=%d ip=%d rssi=%d routes=%d fail=%lu send=%s",
-                 buf, st.layer, st.is_root, st.has_ip, st.parent_rssi, st.routing_table_size,
-                 (unsigned long)st.send_fail, esp_err_to_name(err));
+        ESP_LOGI(TAG, "report %s send=%s", buf, esp_err_to_name(err));
     }
+}
+
+static void log_diagnostics(void)
+{
+    mesh_net_status_t st;
+    mesh_net_get_status(&st);
+    ESP_LOGI(TAG, "diag heap free=%u min=%u | psram free=%u min=%u",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
+    ESP_LOGI(TAG, "diag mesh layer=%d root=%d ip=%d parent_rssi=%d routes=%d send ok=%lu fail=%lu",
+             st.layer, st.is_root, st.has_ip, st.parent_rssi, st.routing_table_size,
+             (unsigned long)st.send_ok, (unsigned long)st.send_fail);
+    ESP_LOGI(TAG, "diag stack free (bytes): report=%u sensors=%u serial_json=%u",
+             (unsigned)uxTaskGetStackHighWaterMark(s_report_task),
+             (unsigned)uxTaskGetStackHighWaterMark(s_sensor_task),
+             (unsigned)uxTaskGetStackHighWaterMark(s_serial_task));
+}
+
+/* Lowest priority: the only task that may wait on the USB console, so a slow
+ * or absent host never stalls capture, mesh or BLE. */
+static void serial_json_task(void *arg)
+{
+    TickType_t last = xTaskGetTickCount();
+    uint32_t ticks = 0;
+    for (;;) {
+        vTaskDelayUntil(&last, pdMS_TO_TICKS(SERIAL_JSON_PERIOD_MS));
+        vision_snapshot_t v;
+        camera_vision_get_snapshot(&v);
+        if (v.healthy) {
+            printf("{\"entries\":%lu,\"exits\":%lu,\"occupancy\":%lu,\"ble_count\":%u,"
+                   "\"fps\":%.1f,\"inference_ms\":%lu,\"heap\":%u}\n",
+                   (unsigned long)v.entries, (unsigned long)v.exits, (unsigned long)v.occupancy,
+                   ble_scanner_get_count(), (double)v.fps, (unsigned long)v.inference_ms,
+                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        } else {   /* no fake zeros: vision fields omitted when unhealthy */
+            printf("{\"vision\":\"unhealthy\",\"ble_count\":%u,\"fps\":%.1f,\"heap\":%u}\n",
+                   ble_scanner_get_count(), (double)v.fps,
+                   (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        }
+        if (++ticks * SERIAL_JSON_PERIOD_MS >= DIAG_LOG_PERIOD_MS) {
+            ticks = 0;
+            log_diagnostics();
+        }
+    }
+}
+
+static void start_task(TaskFunction_t fn, const char *name, uint32_t stack, UBaseType_t prio,
+                       TaskHandle_t *out)
+{
+    ESP_ERROR_CHECK(xTaskCreatePinnedToCore(fn, name, stack, NULL, prio, out, CORE_NET) == pdPASS
+                    ? ESP_OK : ESP_ERR_NO_MEM);
 }
 
 void app_main(void)
@@ -70,6 +127,22 @@ void app_main(void)
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+
+    /* PSRAM report at boot; vision decides on its own whether it can run */
+    if (esp_psram_is_initialized()) {
+        ESP_LOGI(TAG, "PSRAM %u bytes, free %u", (unsigned)esp_psram_get_size(),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    } else {
+        ESP_LOGW(TAG, "PSRAM not found");
+    }
+
+    /* Vision first: camera DMA wants internal RAM before Wi-Fi takes its share.
+     * Failure is not fatal (R17): BLE and mesh keep running. */
+    if (camera_vision_init() == ESP_OK) {
+        camera_vision_start();
+    } else {
+        ESP_LOGW(TAG, "vision unavailable: running BLE + mesh only");
+    }
 
     const mesh_net_callbacks_t cb = {
         .on_root_rx = on_root_rx,
@@ -82,9 +155,8 @@ void app_main(void)
     ESP_ERROR_CHECK(ble_scanner_init());
     ESP_ERROR_CHECK(ble_scanner_start());
 
-    ESP_ERROR_CHECK(xTaskCreate(sensor_task, "sensors", SENSOR_TASK_STACK, NULL,
-                                SENSOR_TASK_PRIO, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
-    ESP_ERROR_CHECK(xTaskCreate(report_task, "report", REPORT_TASK_STACK, NULL,
-                                REPORT_TASK_PRIO, NULL) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+    start_task(sensor_task, "sensors", SENSOR_TASK_STACK, SENSOR_TASK_PRIO, &s_sensor_task);
+    start_task(report_task, "report", REPORT_TASK_STACK, REPORT_TASK_PRIO, &s_report_task);
+    start_task(serial_json_task, "serial_json", SERIAL_JSON_TASK_STACK, SERIAL_JSON_TASK_PRIO, &s_serial_task);
     ESP_LOGI(TAG, "started %s", mesh_net_node_id());
 }
