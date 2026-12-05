@@ -10,6 +10,7 @@
 #include "telemetry.h"
 #include "uplink.h"
 #include "gateway_discovery.h"
+#include "debug_http.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_heap_caps.h"
@@ -96,9 +97,9 @@ static void serial_json_task(void *arg)
         vision_snapshot_t v;
         camera_vision_get_snapshot(&v);
         if (v.healthy) {
-            printf("{\"entries\":%lu,\"exits\":%lu,\"occupancy\":%lu,\"ble_count\":%u,"
+            printf("{\"people\":%lu,\"ble_count\":%u,"
                    "\"fps\":%.1f,\"inference_ms\":%lu,\"heap\":%u}\n",
-                   (unsigned long)v.entries, (unsigned long)v.exits, (unsigned long)v.occupancy,
+                   (unsigned long)v.people,
                    ble_scanner_get_count(), (double)v.fps, (unsigned long)v.inference_ms,
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         } else {   /* no fake zeros: vision fields omitted when unhealthy */
@@ -173,6 +174,7 @@ void app_main(void)
      * vision stays off instead of the node boot-looping. */
     if (camera_vision_init() == ESP_OK && camera_vision_start() == ESP_OK) {
         log_mem("after vision");
+        debug_http_start();   /* no-op unless DEBUG_CAPTURE_HTTP_ENABLED */
     } else {
         ESP_LOGW(TAG, "vision unavailable: running BLE + mesh only");
         log_mem("vision failed");

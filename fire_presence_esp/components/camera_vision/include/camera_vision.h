@@ -5,17 +5,15 @@
  * this component: no image data is stored, logged or sent.
  */
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
 
 typedef struct {
     bool     healthy;       /* false: omit vision data everywhere (R17) */
-    uint32_t entries;
-    uint32_t exits;
-    uint32_t occupancy;
+    uint32_t people;        /* people detected in the latest frame */
     float    fps;
     uint32_t inference_ms;
-    uint8_t  tracks;
     uint32_t frames;
 } vision_snapshot_t;
 
@@ -25,3 +23,8 @@ esp_err_t camera_vision_init(void);
 esp_err_t camera_vision_start(void);
 /* Copy of the latest state; takes a spinlock for a few microseconds. */
 void      camera_vision_get_snapshot(vision_snapshot_t *out);
+
+/* DEBUG ONLY (DEBUG_CAPTURE_HTTP_ENABLED): JPEG of the next camera frame,
+ * encoded by the vision task. Blocks the caller up to timeout_ms. On ESP_OK
+ * the caller owns *jpg and must free() it. Never called by normal firmware. */
+esp_err_t camera_vision_capture_jpeg(uint8_t **jpg, size_t *len, uint32_t timeout_ms);

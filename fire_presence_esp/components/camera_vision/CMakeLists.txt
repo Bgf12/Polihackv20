@@ -4,7 +4,7 @@
 idf_component_register(SRCS "camera_vision.c" "vision_infer.cpp"
                        INCLUDE_DIRS "include"
                        PRIV_INCLUDE_DIRS "."
-                       PRIV_REQUIRES app_config centroid_tracker ei_lib espressif__pedestrian_detect
+                       PRIV_REQUIRES app_config ei_lib espressif__pedestrian_detect
                                      esp32-camera esp_psram esp_timer)
 
 # vision_infer.cpp instantiates SDK inline code: it needs the same aliasing

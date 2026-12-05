@@ -17,7 +17,7 @@
 
 #define VISION_MODEL_PROJECT_NAME  "esp-dl pedestrian_detect pico_s8_v1"
 #define VISION_MODEL_ASSUMPTIONS   "PicoDet int8, 224x224 RGB, whole pedestrians (side/oblique views), " \
-                                   "score >= 0.7 built in; NOT trained on overhead heads; ~125 ms/frame on S3"
+                                   "score threshold from VISION_MIN_CONFIDENCE; NOT trained on overhead heads; ~125 ms/frame on S3"
 /* camera capture for this backend (esp32-camera enums) */
 #define VISION_CAM_PIXFORMAT       PIXFORMAT_RGB565    /* OV2640: big-endian RGB565 */
 #define VISION_CAM_FRAMESIZE       FRAMESIZE_240X240   /* model resizes to 224x224 */

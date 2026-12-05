@@ -25,8 +25,7 @@ size_t telemetry_build_report(char *buf, size_t len)
     vision_snapshot_t vs;
     camera_vision_get_snapshot(&vs);
     if (vs.healthy) {
-        int w = snprintf(buf + n, cap - n, ",\"vision\":{\"entries\":%lu,\"exits\":%lu,\"occupancy\":%lu}",
-                         (unsigned long)vs.entries, (unsigned long)vs.exits, (unsigned long)vs.occupancy);
+        int w = snprintf(buf + n, cap - n, ",\"vision\":{\"people\":%lu}", (unsigned long)vs.people);
         if (w < 0 || (size_t)(n + w) >= cap) return 0;
         n += w;
     }

@@ -52,23 +52,16 @@ static int64_t  s_last_stats_ms;
 
 static const char *const s_reserved[] = {
     "room_id", "id", "room_name", "name", "people_count", "people",
-    "hazard", "online", "rooms", "ble_devices", "vision_entries", "vision_exits",
+    "hazard", "online", "rooms", "ble_devices",
 };
 
-/* contract A "vision" -> true + values only if all three are valid integers */
-static bool parse_vision(const cJSON *root, unsigned long *in, unsigned long *out, unsigned long *occ)
+/* contract A "vision":{"people":N} -> true + N if present and valid */
+static bool parse_vision(const cJSON *root, unsigned long *people)
 {
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(root, "vision");
-    const cJSON *e = cJSON_GetObjectItemCaseSensitive(v, "entries");
-    const cJSON *x = cJSON_GetObjectItemCaseSensitive(v, "exits");
-    const cJSON *o = cJSON_GetObjectItemCaseSensitive(v, "occupancy");
-    if (!cJSON_IsNumber(e) || !cJSON_IsNumber(x) || !cJSON_IsNumber(o) ||
-        e->valuedouble < 0 || x->valuedouble < 0 || o->valuedouble < 0) {
-        return false;
-    }
-    *in = (unsigned long)e->valuedouble;
-    *out = (unsigned long)x->valuedouble;
-    *occ = (unsigned long)o->valuedouble;
+    const cJSON *p = cJSON_GetObjectItemCaseSensitive(v, "people");
+    if (!cJSON_IsNumber(p) || p->valuedouble < 0) return false;
+    *people = (unsigned long)p->valuedouble;
     return true;
 }
 
@@ -115,8 +108,8 @@ static int map_to_room(const char *json, size_t len, char *out, size_t cap)
         !cJSON_IsNumber(bc) || bc->valuedouble < 0) {
         goto done;
     }
-    unsigned long ble = (unsigned long)bc->valuedouble, v_in, v_out, v_occ;
-    bool vision = parse_vision(root, &v_in, &v_out, &v_occ);
+    unsigned long ble = (unsigned long)bc->valuedouble, v_people = 0;
+    bool vision = parse_vision(root, &v_people);
 
     n = snprintf(out, cap, "{\"room_id\":%lu,\"room_name\":\"%s\",\"online\":true,\"ble_devices\":%lu",
                  (unsigned long)room_id, id->valuestring, ble);
@@ -126,18 +119,14 @@ static int map_to_room(const char *json, size_t len, char *out, size_t cap)
     bool have_people = true;
     unsigned long people = ble;
 #if PEOPLE_COUNT_SOURCE == PEOPLE_COUNT_SOURCE_AUTO
-    if (vision) people = v_occ;
+    if (vision) people = v_people;
 #elif PEOPLE_COUNT_SOURCE == PEOPLE_COUNT_SOURCE_VISION
     have_people = vision;
-    people = v_occ;
+    people = v_people;
 #endif
     int w = 0;
     if (have_people) w = snprintf(out + n, cap - n, ",\"people_count\":%lu", people);
     if (w >= 0 && (size_t)(n + w) < cap) n += w;
-    if (vision) {
-        w = snprintf(out + n, cap - n, ",\"vision_entries\":%lu,\"vision_exits\":%lu", v_in, v_out);
-        if (w >= 0 && (size_t)(n + w) < cap) n += w;
-    }
 
     /* flatten sensors generically; hazard is never sent from here */
     const cJSON *sensors = cJSON_GetObjectItemCaseSensitive(root, "sensors");

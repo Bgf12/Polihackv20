@@ -82,7 +82,7 @@ extern "C" esp_err_t vision_infer_init(void)
     return ESP_OK;
 }
 
-extern "C" esp_err_t vision_infer_run(const uint8_t *gray, int w, int h, ct_point_t *out, size_t max,
+extern "C" esp_err_t vision_infer_run(const uint8_t *gray, int w, int h, vision_point_t *out, size_t max,
                                       size_t *n, uint32_t *infer_ms)
 {
     if (w != VISION_IMG_W || h != VISION_IMG_H) return ESP_ERR_INVALID_SIZE;   /* camera_vision prepares 96x96 */
@@ -129,12 +129,13 @@ extern "C" esp_err_t vision_infer_init(void)
         ESP_LOGE(TAG, "out of memory creating PedestrianDetect");
         return ESP_ERR_NO_MEM;
     }
-    ESP_LOGI(TAG, "model %s loaded (ESP-DL, weights in flash rodata, buffers in PSRAM)",
-             VISION_MODEL_PROJECT_NAME);
+    s_det->set_score_thr(VISION_MIN_CONFIDENCE);   /* overrides the model's built-in 0.7 */
+    ESP_LOGI(TAG, "model %s loaded (ESP-DL, weights in flash rodata, buffers in PSRAM), score >= %.2f",
+             VISION_MODEL_PROJECT_NAME, (double)VISION_MIN_CONFIDENCE);
     return ESP_OK;
 }
 
-extern "C" esp_err_t vision_infer_run(const uint8_t *img, int w, int h, ct_point_t *out, size_t max,
+extern "C" esp_err_t vision_infer_run(const uint8_t *img, int w, int h, vision_point_t *out, size_t max,
                                       size_t *n, uint32_t *infer_ms)
 {
     dl::image::img_t im;
@@ -170,7 +171,7 @@ extern "C" esp_err_t vision_infer_init(void)
     return ESP_ERR_NOT_FOUND;
 }
 
-extern "C" esp_err_t vision_infer_run(const uint8_t *img, int w, int h, ct_point_t *out, size_t max,
+extern "C" esp_err_t vision_infer_run(const uint8_t *img, int w, int h, vision_point_t *out, size_t max,
                                       size_t *n, uint32_t *infer_ms)
 {
     *n = 0;

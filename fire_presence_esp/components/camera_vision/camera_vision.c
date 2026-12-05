@@ -2,16 +2,18 @@
 #include "config.h"
 #include "vision_infer.h"
 #include "vision_model.h"
-#include "centroid_tracker.h"
 
 #include <string.h>
 #include "esp_camera.h"
+#include "img_converters.h"
+#include <stdlib.h>
 #include "esp_psram.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
 
 static const char *TAG = "vision";
 
@@ -20,6 +22,64 @@ static vision_snapshot_t s_snap;
 static volatile int64_t  s_last_frame_us;
 static bool              s_cam_ok, s_model_ok;
 static uint8_t          *s_scaled;   /* 96x96 PSRAM buffer, used only if the frame size differs */
+
+/* debug capture hand-over between an HTTP task (core 0) and the vision task */
+static portMUX_TYPE      s_cap_spin = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t s_cap_lock, s_cap_done;
+static bool              s_cap_req, s_cap_waiting;
+static uint8_t          *s_cap_buf;
+static size_t            s_cap_len;
+
+/* brightness statistics of the last frame (0..255 luma) */
+typedef struct { uint8_t min, max; uint32_t zero_px, pixels; } luma_stats_t;
+
+static luma_stats_t frame_luma(const camera_fb_t *fb)
+{
+    luma_stats_t st = { .min = 255, .max = 0 };
+    size_t n = (size_t)fb->width * fb->height;
+    for (size_t i = 0; i < n; i++) {
+        uint8_t y;
+        if (fb->format == PIXFORMAT_RGB565) {
+            uint16_t p = (uint16_t)(fb->buf[2 * i] << 8 | fb->buf[2 * i + 1]);   /* big-endian */
+            uint32_t r = (p >> 11) & 0x1f, g = (p >> 5) & 0x3f, b = p & 0x1f;
+            r = (r << 3) | (r >> 2); g = (g << 2) | (g >> 4); b = (b << 3) | (b >> 2);
+            y = (uint8_t)((77 * r + 150 * g + 29 * b) >> 8);
+        } else {
+            y = fb->buf[i];   /* grayscale */
+        }
+        if (y < st.min) st.min = y;
+        if (y > st.max) st.max = y;
+        if (y == 0) st.zero_px++;
+    }
+    st.pixels = n;
+    return st;
+}
+
+/* vision task: serve a pending capture request from this frame */
+static void serve_capture(camera_fb_t *fb)
+{
+    bool want;
+    portENTER_CRITICAL(&s_cap_spin);
+    want = s_cap_req;
+    s_cap_req = false;
+    portEXIT_CRITICAL(&s_cap_spin);
+    if (!want) return;
+
+    uint8_t *jpg = NULL;
+    size_t len = 0;
+    if (!frame2jpg(fb, DEBUG_CAPTURE_JPEG_QUALITY, &jpg, &len)) jpg = NULL;
+
+    bool delivered = false;
+    portENTER_CRITICAL(&s_cap_spin);
+    if (s_cap_waiting) {
+        s_cap_buf = jpg;
+        s_cap_len = jpg ? len : 0;
+        delivered = true;
+    }
+    portEXIT_CRITICAL(&s_cap_spin);
+    if (delivered) xSemaphoreGive(s_cap_done);
+    else free(jpg);   /* requester already timed out */
+}
 
 static inline int64_t now_us(void) { return esp_timer_get_time(); }
 
@@ -78,17 +138,6 @@ esp_err_t camera_vision_init(void)
         return ESP_ERR_NO_MEM;
     }
 
-    const ct_config_t tc = {
-        .max_match_distance = TRACKER_MAX_MATCH_DIST_PX,
-        .max_disappeared = TRACKER_MAX_DISAPPEARED,
-        .line_y = LINE_Y_PX,
-        .hysteresis = LINE_HYSTERESIS_PX,
-        .invert_direction = LINE_INVERT_DIRECTION,
-    };
-    centroid_tracker_init(&tc);
-    ESP_LOGI(TAG, "line y=%.0f +/-%.0f px, match %.0f px, drop after %d missed, %s",
-             (double)LINE_Y_PX, (double)LINE_HYSTERESIS_PX, (double)TRACKER_MAX_MATCH_DIST_PX,
-             TRACKER_MAX_DISAPPEARED, LINE_INVERT_DIRECTION ? "bottom->top = entry" : "top->bottom = entry");
 
     s_model_ok = (vision_infer_init() == ESP_OK);
     ESP_LOGI(TAG, "model \"%s\" %s; assumptions: %s", vision_infer_model_name(),
@@ -133,7 +182,7 @@ static void lock_auto_controls(void)
 static void vision_task(void *arg)
 {
     const int64_t period_us = 1000000 / VISION_TARGET_FPS;
-    ct_point_t pts[VISION_MAX_DETECTIONS];
+    vision_point_t pts[VISION_MAX_DETECTIONS];
     uint32_t frames = 0, infer_ms = 0;
     float fps = 0;
     int64_t prev_frame_us = 0, last_log_us = 0;
@@ -153,6 +202,9 @@ static void vision_task(void *arg)
             size_warned = true;
         }
 
+        luma_stats_t luma = frame_luma(fb);
+        if (DEBUG_CAPTURE_HTTP_ENABLED) serve_capture(fb);
+
         size_t n = 0;
         bool infer_ok = false;
 #if VISION_BACKEND == VISION_BACKEND_EI
@@ -167,7 +219,6 @@ static void vision_task(void *arg)
         }
         esp_camera_fb_return(fb);   /* image data is never kept past this point */
 
-        if (infer_ok) centroid_tracker_update(pts, n);
         if (++frames == VISION_WARMUP_FRAMES) lock_auto_controls();
 
         int64_t now = now_us();
@@ -178,13 +229,11 @@ static void vision_task(void *arg)
         prev_frame_us = now;
         s_last_frame_us = now;
 
-        ct_counts_t c;
-        centroid_tracker_get_counts(&c);
         portENTER_CRITICAL(&s_snap_lock);
         s_snap = (vision_snapshot_t){
             .healthy = s_model_ok && infer_ok,
-            .entries = c.entries, .exits = c.exits, .occupancy = c.occupancy,
-            .fps = fps, .inference_ms = infer_ms, .tracks = c.active_tracks, .frames = frames,
+            .people = (uint32_t)n,
+            .fps = fps, .inference_ms = infer_ms, .frames = frames,
         };
         portEXIT_CRITICAL(&s_snap_lock);
 
@@ -194,9 +243,11 @@ static void vision_task(void *arg)
         }
         if (now - last_log_us >= (int64_t)VISION_LOG_MS * 1000) {
             last_log_us = now;
-            ESP_LOGI(TAG, "fps=%.1f infer=%lums tracks=%u in=%lu out=%lu occ=%lu healthy=%d",
-                     (double)fps, (unsigned long)infer_ms, c.active_tracks, (unsigned long)c.entries,
-                     (unsigned long)c.exits, (unsigned long)c.occupancy, s_model_ok && infer_ok);
+            ESP_LOGI(TAG, "people=%u fps=%.1f infer=%lums healthy=%d",
+                     (unsigned)n, (double)fps, (unsigned long)infer_ms, s_model_ok && infer_ok);
+            ESP_LOGI(TAG, "brightness min=%u max=%u, pixels with brightness 0: %lu of %lu%s",
+                     luma.min, luma.max, (unsigned long)luma.zero_px, (unsigned long)luma.pixels,
+                     luma.max == 0 ? "  (ALL BLACK: lens cap / no light / bad frame)" : "");
             if (n > 0) {   /* centroid coordinates only, never pixels */
                 char line[16 * VISION_MAX_DETECTIONS];
                 int w = 0;
@@ -216,6 +267,11 @@ static void vision_task(void *arg)
 esp_err_t camera_vision_start(void)
 {
     if (!s_cam_ok) return ESP_ERR_INVALID_STATE;
+    if (DEBUG_CAPTURE_HTTP_ENABLED) {
+        s_cap_lock = xSemaphoreCreateMutex();
+        s_cap_done = xSemaphoreCreateBinary();
+        if (!s_cap_lock || !s_cap_done) return ESP_ERR_NO_MEM;
+    }
     s_last_frame_us = now_us();   /* grace period for the first frame */
     if (xTaskCreatePinnedToCore(vision_task, "vision", VISION_TASK_STACK, NULL,
                                 VISION_TASK_PRIO, NULL, CORE_VISION) != pdPASS) {
@@ -235,4 +291,37 @@ void camera_vision_get_snapshot(vision_snapshot_t *out)
     portEXIT_CRITICAL(&s_snap_lock);
     /* stalled camera: no frame for VISION_FRAME_TIMEOUT_MS -> unhealthy (R17) */
     if (now_us() - s_last_frame_us > (int64_t)VISION_FRAME_TIMEOUT_MS * 1000) out->healthy = false;
+}
+
+esp_err_t camera_vision_capture_jpeg(uint8_t **jpg, size_t *len, uint32_t timeout_ms)
+{
+    if (!DEBUG_CAPTURE_HTTP_ENABLED || !s_cam_ok || !s_cap_lock) return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(s_cap_lock, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) return ESP_ERR_TIMEOUT;
+
+    xSemaphoreTake(s_cap_done, 0);   /* clear a stale signal */
+    portENTER_CRITICAL(&s_cap_spin);
+    s_cap_buf = NULL;
+    s_cap_len = 0;
+    s_cap_waiting = true;
+    s_cap_req = true;                /* served from the next frame */
+    portEXIT_CRITICAL(&s_cap_spin);
+
+    bool got = xSemaphoreTake(s_cap_done, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
+
+    portENTER_CRITICAL(&s_cap_spin);
+    s_cap_waiting = false;
+    s_cap_req = false;
+    uint8_t *buf = s_cap_buf;
+    size_t n = s_cap_len;
+    s_cap_buf = NULL;
+    portEXIT_CRITICAL(&s_cap_spin);
+    xSemaphoreGive(s_cap_lock);
+
+    if (!got || !buf) {
+        free(buf);
+        return got ? ESP_FAIL : ESP_ERR_TIMEOUT;
+    }
+    *jpg = buf;
+    *len = n;
+    return ESP_OK;
 }

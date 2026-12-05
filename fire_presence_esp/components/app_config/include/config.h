@@ -68,25 +68,26 @@
 #define VISION_WARMUP_FRAMES      30      /* then lock AEC / AWB / AGC */
 #define VISION_TARGET_FPS         8
 #define VISION_MIN_YIELD_MS       5       /* yield every frame even if behind */
-#define VISION_MIN_CONFIDENCE     0.5f
+#define VISION_MIN_CONFIDENCE     0.25f   /* also set as ESP-DL score threshold */
 #define VISION_FRAME_TIMEOUT_MS   5000    /* no frame for this long -> unhealthy */
 #define VISION_MAX_DETECTIONS     16
 #define VISION_LOG_MS             1000    /* periodic vision log / centroid log rate */
 #define VISION_FPS_SMOOTHING      0.2f    /* EMA weight of the newest frame */
+
+/* ===== DEBUG image capture over HTTP ==================================
+ * Breaks the privacy non-goal ("no frames transmitted"): for bring-up only.
+ * GET http://<root IP>/capture returns one JPEG taken at request time.
+ * Only the mesh root has an IP on the LAN. Set to 0 for deployment. */
+#define DEBUG_CAPTURE_HTTP_ENABLED 1
+#define DEBUG_HTTP_PORT           80
+#define DEBUG_CAPTURE_JPEG_QUALITY 80    /* 1..100 */
+#define DEBUG_CAPTURE_TIMEOUT_MS  3000   /* wait for the vision task to deliver */
 #define VISION_EI_ARENA_IN_PSRAM  1       /* EI tensor arena in PSRAM (saves internal RAM) */
 #define VISION_EI_PSRAM_MIN_BYTES 4096    /* EI blocks this big or larger go to PSRAM */
 
-/* ===== Tracker + line crossing (R14, R15) ============================= */
-#define TRACKER_MAX_TRACKS        8       /* also fixed in centroid_tracker.h */
-#define TRACKER_MAX_MATCH_DIST_PX 20.0f
-#define TRACKER_MAX_DISAPPEARED   5       /* missed frames before a track is dropped */
-#define LINE_Y_PX                 48.0f
-#define LINE_HYSTERESIS_PX        6.0f
-#define LINE_INVERT_DIRECTION     0       /* 0: top->bottom = entry; 1: inverted */
-
 /* ===== People count source for contract B ============================= */
-#define PEOPLE_COUNT_SOURCE_AUTO   0      /* vision occupancy if healthy, else BLE */
-#define PEOPLE_COUNT_SOURCE_VISION 1      /* occupancy only; omit if unhealthy */
+#define PEOPLE_COUNT_SOURCE_AUTO   0      /* people in view if vision healthy, else BLE */
+#define PEOPLE_COUNT_SOURCE_VISION 1      /* people in view only; omit if unhealthy */
 #define PEOPLE_COUNT_SOURCE_BLE    2      /* ble_count always */
 #define PEOPLE_COUNT_SOURCE       PEOPLE_COUNT_SOURCE_AUTO
 
@@ -139,11 +140,12 @@
 
 /* ===== Tasks: the ONE place for stack sizes, priorities and cores ======
  * Task           Stack   Prio  Core  Owner
- * vision         8192    5     1     camera_vision (capture, inference, tracker)
+ * vision         8192    5     1     camera_vision (capture, inference, count)
  * cam_task       Kconfig  -    1     esp32-camera driver (CONFIG_CAMERA_CORE1)
  * mesh_rx        4096    5     0     mesh_net  (blocks in esp_mesh_recv)
  * uplink         4096    4     0     uplink    (root only; cJSON + UDP, non-blocking)
  * gw_disc        4096    3     0     gateway_discovery (UDP 5006, 1 s recv timeout)
+ * httpd          6144    2     0     debug_http (only if DEBUG_CAPTURE_HTTP_ENABLED)
  * report         4096    3     0     main.c    (telemetry every REPORT_INTERVAL_MS)
  * sensors        4096    2     0     main.c    (sensor_registry_sample_all)
  * serial_json    4096    1     0     main.c    (1 s JSON line + diagnostics; only
@@ -164,6 +166,8 @@
 #define UPLINK_TASK_STACK         4096
 #define UPLINK_TASK_PRIO          4
 #define DISCOVERY_TASK_STACK      4096
+#define DEBUG_HTTP_TASK_STACK     6144
+#define DEBUG_HTTP_TASK_PRIO      2
 #define DISCOVERY_TASK_PRIO       3
 #define REPORT_TASK_STACK         4096
 #define REPORT_TASK_PRIO          3
@@ -181,6 +185,4 @@ _Static_assert(BLE_SCAN_WINDOW_MS <= BLE_SCAN_INTERVAL_MS, "scan window must be 
 _Static_assert(BLE_SCAN_INTERVAL_MS >= 3 && BLE_SCAN_INTERVAL_MS <= 10240, "BLE scan interval 2.5 ms..10.24 s");
 _Static_assert(UPLINK_DGRAM_TARGET + 2 < 1400, "datagram must stay under 1400 bytes");
 _Static_assert(VISION_TARGET_FPS >= 1 && VISION_TARGET_FPS <= 15, "vision FPS 1..15");
-_Static_assert(LINE_Y_PX - LINE_HYSTERESIS_PX > 0 && LINE_Y_PX + LINE_HYSTERESIS_PX < VISION_IMG_H,
-               "line band must lie inside the frame");
 _Static_assert(MESH_CHANNEL >= 0 && MESH_CHANNEL <= 13, "channel 0 (auto) or 1..13");
