@@ -1,0 +1,1982 @@
+Processing seeed_xiao_esp32s3 (platform: espressif32@6.13.0; board: seeed_xiao_esp32s3; framework: espidf)
+--------------------------------------------------------------------------------
+Verbose mode can be enabled via `-v, --verbose` option
+CONFIGURATION: https://docs.platformio.org/page/boards/espressif32/seeed_xiao_esp32s3.html
+PLATFORM: Espressif 32 (6.13.0) > Seeed Studio XIAO ESP32S3
+HARDWARE: ESP32S3 240MHz, 320KB RAM, 8MB Flash
+DEBUG: Current (cmsis-dap) External (cmsis-dap, esp-bridge, esp-builtin, esp-prog, iot-bus-jtag, jlink, minimodule, olimex-arm-usb-ocd, olimex-arm-usb-ocd-h, olimex-arm-usb-tiny-h, olimex-jtag-tiny, tumpa)
+PACKAGES: 
+ - framework-espidf @ 3.50503.0 (5.5.3) 
+ - tool-cmake @ 3.30.2 
+ - tool-esp-rom-elfs @ 0.0.1+20241011 
+ - tool-esptoolpy @ 2.41100.0 (4.11.0) 
+ - tool-idf @ 1.0.1 
+ - tool-mconf @ 1.4060000.20190628 (406.0.0) 
+ - tool-ninja @ 1.9.0 
+ - tool-riscv32-esp-elf-gdb @ 11.2.0+20220823 
+ - tool-xtensa-esp-elf-gdb @ 11.2.0+20230208 
+ - toolchain-esp32ulp @ 1.23800.240113 (2.38.0) 
+ - toolchain-riscv32-esp @ 14.2.0+20251107 
+ - toolchain-xtensa-esp-elf @ 14.2.0+20251107
+Reading CMake configuration...
+Generating assembly for certificate bundle...
+LDF: Library Dependency Finder -> https://bit.ly/configure-pio-ldf
+LDF Modes: Finder ~ chain, Compatibility ~ soft
+Found 0 compatible libraries
+Scanning dependencies...
+No dependencies
+Building in release mode
+Compiling .pio\build\seeed_xiao_esp32s3\src\main.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\src\sensor_table.c.o
+Generating LD script .pio\build\seeed_xiao_esp32s3\esp-idf\esp_system\ld\memory.ld.in
+Generating LD script .pio\build\seeed_xiao_esp32s3\esp-idf\esp_system\ld\sections.ld.in
+Compiling .pio\build\seeed_xiao_esp32s3\app_trace\app_trace.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\app_trace\app_trace_util.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\app_trace\host_file_io.c.o
+Generating LD script .pio\build\seeed_xiao_esp32s3\memory.ld
+Compiling .pio\build\seeed_xiao_esp32s3\app_trace\port\port_uart.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\app_update\esp_ota_ops.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\app_update\esp_ota_app_desc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\components\ble_scanner\ble_scanner.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\bootloader_common.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\app_trace\libapp_trace.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\bootloader_common_loader.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\bootloader_clock_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\bootloader_mem.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\app_trace\libapp_trace.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\bootloader_random.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\bootloader_efuse.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\flash_encrypt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\secure_boot.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\bootloader_random_esp32s3.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\bootloader_flash\src\bootloader_flash.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\bootloader_flash\src\flash_qio_mode.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\bootloader_flash\src\bootloader_flash_config_esp32s3.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\bootloader_utility.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\flash_partitions.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\esp_image_format.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\app_update\libapp_update.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\bootloader_sha.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader_support\src\esp32s3\secure_boot_secure_features.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\app_update\libapp_update.a
+Compiling .pio\build\seeed_xiao_esp32s3\bt\controller\esp32c3\bt.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\ble_scanner\libble_scanner.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\ble_scanner\libble_scanner.a
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\btc\core\btc_alarm.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\bootloader_support\libbootloader_support.a
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\api\esp_blufi_api.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\bootloader_support\libbootloader_support.a
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\hci_log\bt_hci_log.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\btc\core\btc_manage.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\btc\core\btc_task.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\btc\profile\esp\blufi\blufi_prf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\btc\profile\esp\blufi\blufi_protocol.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\alarm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\allocator.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\buffer.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\config.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\fixed_queue.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\pkt_queue.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\fixed_pkt_queue.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\future.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\hash_functions.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\hash_map.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\list.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\mutex.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\thread.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\osi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\osi\semaphore.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\porting\mem\bt_osi_mem.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\ble_log\ble_log_spi_out.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\ble_log\ble_log_uhci_out.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\transport\src\transport.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\util\src\addr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\gatt\src\ble_svc_gatt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\tps\src\ble_svc_tps.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\ias\src\ble_svc_ias.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\ipss\src\ble_svc_ipss.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\ans\src\ble_svc_ans.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\hr\src\ble_svc_hr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\htp\src\ble_svc_htp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\gap\src\ble_svc_gap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\bas\src\ble_svc_bas.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\dis\src\ble_svc_dis.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\lls\src\ble_svc_lls.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\prox\src\ble_svc_prox.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\cts\src\ble_svc_cts.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\hid\src\ble_svc_hid.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\sps\src\ble_svc_sps.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\cte\src\ble_svc_cte.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\services\ras\src\ble_svc_ras.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_cs.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_conn.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_store_util.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_sm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_shutdown.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_l2cap_sig_cmd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_hci_cmd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_id.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_att_svr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_gatts_lcl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_ibeacon.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_atomic.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_sm_alg.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_stop.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_hci_evt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_mqueue.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_periodic_sync.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_att.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_ead.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_aes_ccm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_gattc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_store.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_sm_lgcy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_cfg.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_att_clt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_l2cap_coc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_mbuf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_att_cmd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_log.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_eddystone.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_startup.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_l2cap_sig.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_gap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_sm_cmd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_uuid.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_pvcy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_flow.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_l2cap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_sm_sc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_misc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_gatts.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_adv.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_hci.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_hci_util.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_hs_resolv.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\store\ram\src\ble_store_ram.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\store\config\src\ble_store_config.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\store\config\src\ble_store_nvs.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_gattc_cache.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_gattc_cache_conn.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\host\src\ble_eatt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\porting\nimble\src\nimble_port.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\porting\npl\freertos\src\nimble_port_freertos.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\port\src\nvs_port.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\porting\nimble\src\endian.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\porting\nimble\src\os_mempool.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\porting\nimble\src\mem.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\porting\nimble\src\os_mbuf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\porting\nimble\src\os_msys_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\porting\npl\freertos\src\npl_os_freertos.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\esp-hci\src\esp_nimble_hci.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\host\nimble\nimble\nimble\transport\esp_ipc_legacy\src\hci_esp_ipc_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bt\common\btc\profile\esp\blufi\nimble_host\esp_blufi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\components\camera_vision\camera_vision.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\components\camera_vision\vision_infer.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\components\centroid_tracker\centroid_tracker.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\cmock\CMock\src\cmock.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\commands.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\esp_console_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\esp_console_repl_internal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\split_argv.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\linenoise\linenoise.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\centroid_tracker\libcentroid_tracker.a
+Compiling .pio\build\seeed_xiao_esp32s3\console\esp_console_repl_chip.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\bt\libbt.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\cmock\libcmock.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\centroid_tracker\libcentroid_tracker.a
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_cmd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_date.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_dbl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_dstr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_end.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_file.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\cmock\libcmock.a
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_hashtable.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_int.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\bt\libbt.a
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_lit.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_rem.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_rex.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_str.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\arg_utils.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\console\argtable3\argtable3.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\cxx\cxx_exception_stubs.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\cxx\cxx_guards.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\cxx\cxx_init.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\driver\deprecated\adc_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\driver\deprecated\adc_dma_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\driver\deprecated\timer_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\driver\i2c\i2c.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\driver\deprecated\i2s_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\driver\deprecated\mcpwm_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\driver\deprecated\pcnt_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\driver\deprecated\rmt_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\driver\deprecated\sigma_delta_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\driver\deprecated\rtc_temperature_legacy.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\console\libconsole.a
+Compiling .pio\build\seeed_xiao_esp32s3\driver\touch_sensor\touch_sensor_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\driver\touch_sensor\esp32s3\touch_sensor.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\cxx\libcxx.a
+Compiling .pio\build\seeed_xiao_esp32s3\driver\twai\twai.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\console\libconsole.a
+Compiling .pio\build\seeed_xiao_esp32s3\efuse\esp32s3\esp_efuse_table.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\efuse\esp32s3\esp_efuse_fields.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\cxx\libcxx.a
+Compiling .pio\build\seeed_xiao_esp32s3\efuse\esp32s3\esp_efuse_rtc_calib.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\efuse\esp32s3\esp_efuse_utility.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\efuse\src\esp_efuse_api.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\efuse\src\esp_efuse_fields.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\efuse\src\esp_efuse_utility.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\efuse\src\efuse_controller\keys\with_key_purposes\esp_efuse_api_key.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\efuse\src\esp_efuse_startup.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp-tls\esp_tls.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp-tls\esp-tls-crypto\esp_tls_crypto.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp-tls\esp_tls_error_capture.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp-tls\esp_tls_platform_port.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp-tls\esp_tls_mbedtls.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\efuse\libefuse.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\efuse\libefuse.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_adc\adc_oneshot.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\driver\libdriver.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_adc\adc_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_adc\adc_cali.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_adc\adc_cali_curve_fitting.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\driver\libdriver.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_adc\deprecated\esp_adc_cal_common_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_adc\adc_continuous.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_adc\adc_monitor.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_adc\gdma\adc_dma.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_adc\adc_filter.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_adc\esp32s3\curve_fitting_coefficients.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_adc\deprecated\esp32s3\esp_adc_cal_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_app_format\esp_app_desc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_bootloader_format\esp_bootloader_desc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_coex\src\coexist.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_coex\src\lib_printf.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\camera_vision\libcamera_vision.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_coex\esp32s3\esp_coex_adapter.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_coex\src\coexist_debug_diagram.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_coex\src\coexist_debug.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\camera_vision\libcamera_vision.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_common\src\esp_err_to_name.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_adc\libesp_adc.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_coex\libesp_coex.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp-tls\libesp-tls.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_app_format\libesp_app_format.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_bootloader_format\libesp_bootloader_format.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_cam\esp_cam_ctlr.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_adc\libesp_adc.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_coex\libesp_coex.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp-tls\libesp-tls.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_app_format\libesp_app_format.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_cam\dvp_share_ctrl.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_bootloader_format\libesp_bootloader_format.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_cam\dvp\src\esp_cam_ctlr_dvp_gdma.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_cam\dvp\src\esp_cam_ctlr_dvp_cam.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_gpio\src\gpio.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_gpio\src\gpio_glitch_filter_ops.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_gpio\src\rtc_io.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_gpio\src\dedic_gpio.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_gpio\src\gpio_pin_glitch_filter.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_gptimer\src\gptimer.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_gptimer\src\gptimer_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_i2c\i2c_master.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_i2c\i2c_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_i2c\i2c_slave.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_i2s\i2s_common.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_cam\libesp_driver_cam.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_i2s\i2s_std.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_i2s\i2s_pdm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_i2s\i2s_tdm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_i2s\i2s_platform.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_cam\libesp_driver_cam.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_common\libesp_common.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_common\libesp_common.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_ledc\src\ledc.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_gptimer\libesp_driver_gptimer.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_mcpwm\src\mcpwm_cap.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_gptimer\libesp_driver_gptimer.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_mcpwm\src\mcpwm_cmpr.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_gpio\libesp_driver_gpio.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_mcpwm\src\mcpwm_com.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_mcpwm\src\mcpwm_fault.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_mcpwm\src\mcpwm_gen.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_mcpwm\src\mcpwm_oper.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_mcpwm\src\mcpwm_sync.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_gpio\libesp_driver_gpio.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_mcpwm\src\mcpwm_timer.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_pcnt\src\pulse_cnt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_rmt\src\rmt_common.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_i2c\libesp_driver_i2c.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_i2s\libesp_driver_i2s.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_rmt\src\rmt_encoder.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_rmt\src\rmt_encoder_bytes.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_rmt\src\rmt_encoder_copy.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_i2c\libesp_driver_i2c.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_i2s\libesp_driver_i2s.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_rmt\src\rmt_encoder_simple.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_rmt\src\rmt_rx.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_rmt\src\rmt_tx.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_sdm\src\sdm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_sdmmc\src\sdmmc_transaction.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_mcpwm\libesp_driver_mcpwm.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_sdmmc\src\sdmmc_host.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_sdspi\src\sdspi_crc.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_mcpwm\libesp_driver_mcpwm.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_sdspi\src\sdspi_host.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_pcnt\libesp_driver_pcnt.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_ledc\libesp_driver_ledc.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_sdspi\src\sdspi_transaction.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_pcnt\libesp_driver_pcnt.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_ledc\libesp_driver_ledc.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_spi\src\gpspi\spi_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_spi\src\gpspi\spi_master.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_spi\src\gpspi\spi_slave.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_spi\src\gpspi\spi_slave_hd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_touch_sens\common\touch_sens_common.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_sdm\libesp_driver_sdm.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_touch_sens\hw_ver2\touch_version_specific.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_tsens\src\temperature_sensor.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_sdm\libesp_driver_sdm.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_twai\esp_twai.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_rmt\libesp_driver_rmt.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_twai\esp_twai_onchip.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_uart\src\uart.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_sdspi\libesp_driver_sdspi.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_rmt\libesp_driver_rmt.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_uart\src\uart_wakeup.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_uart\src\uhci.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_uart\src\uart_vfs.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_sdmmc\libesp_driver_sdmmc.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_sdspi\libesp_driver_sdspi.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_sdmmc\libesp_driver_sdmmc.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_usb_serial_jtag\src\usb_serial_jtag.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_tsens\libesp_driver_tsens.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_usb_serial_jtag\src\usb_serial_jtag_connection_monitor.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_touch_sens\libesp_driver_touch_sens.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_driver_usb_serial_jtag\src\usb_serial_jtag_vfs.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_tsens\libesp_driver_tsens.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_touch_sens\libesp_driver_touch_sens.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_eth\src\esp_eth.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_spi\libesp_driver_spi.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_eth\src\phy\esp_eth_phy_802_3.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_spi\libesp_driver_spi.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_eth\src\esp_eth_netif_glue.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_event\default_event_loop.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_event\esp_event.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_twai\libesp_driver_twai.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_event\esp_event_private.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_twai\libesp_driver_twai.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_gdbstub\src\gdbstub.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_gdbstub\src\gdbstub_transport.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_gdbstub\src\packet.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_gdbstub\src\port\xtensa\gdbstub_xtensa.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_gdbstub\src\port\xtensa\gdbstub-entry.S.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_usb_serial_jtag\libesp_driver_usb_serial_jtag.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_gdbstub\src\port\xtensa\xt_debugexception.S.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_usb_serial_jtag\libesp_driver_usb_serial_jtag.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hid\src\esp_hidd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hid\src\esp_hidh.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hid\src\esp_hid_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hid\src\nimble_hidd.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_eth\libesp_eth.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hid\src\nimble_hidh.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_event\libesp_event.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_eth\libesp_eth.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_event\libesp_event.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_http_client\esp_http_client.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_gdbstub\libesp_gdbstub.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_uart\libesp_driver_uart.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_http_client\lib\http_auth.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_http_client\lib\http_header.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_http_client\lib\http_utils.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_gdbstub\libesp_gdbstub.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_driver_uart\libesp_driver_uart.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_http_server\src\httpd_main.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_http_server\src\httpd_parse.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_http_server\src\httpd_sess.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_http_server\src\httpd_txrx.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_http_server\src\httpd_uri.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_http_server\src\httpd_ws.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_http_server\src\util\ctrl_sock.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_https_ota\src\esp_https_ota.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_https_server\src\https_server.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_hid\libesp_hid.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\cpu.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\esp_cpu_intr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\esp_memory_utils.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\cpu_region_protect.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_hid\libesp_hid.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\esp_clk.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\clk_ctrl_os.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\hw_random.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\intr_alloc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\mac_addr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\periph_ctrl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\revision.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\rtc_module.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\regi2c_ctrl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\esp_gpio_reserve.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\sar_periph_ctrl_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\io_mux.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\esp_clk_tree.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\dma\esp_dma_utils.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_http_server\libesp_http_server.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\dma\gdma_link.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_http_client\libesp_http_client.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_https_server\libesp_https_server.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\spi_bus_lock.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_https_ota\libesp_https_ota.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_http_server\libesp_http_server.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\clk_utils.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_https_server\libesp_https_server.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_http_client\libesp_http_client.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_https_ota\libesp_https_ota.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp_clk_tree_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\spi_share_hw_ctrl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\adc_share_hw_ctrl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\sleep_modem.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\sleep_modes.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\sleep_console.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\sleep_mspi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\sleep_usb.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\sleep_gpio.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\sleep_event.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\dma\gdma.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\deprecated\gdma_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\dma\esp_async_memcpy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\dma\async_memcpy_gdma.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\systimer.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\mspi_timing_tuning\mspi_timing_tuning.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\sleep_wake_stub.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\esp_clock_output.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\power_supply\brownout.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\rtc_clk.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\rtc_clk_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\rtc_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\rtc_sleep.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\rtc_time.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\chip_info.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\sar_periph_ctrl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp32s3\esp_memprot.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\port\esp_memprot_conv.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\mspi_timing_tuning\port\esp32s3\mspi_timing_config.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\mspi_timing_tuning\port\esp32s3\mspi_timing_by_mspi_delay.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_hw_support\lowpower\port\esp32s3\sleep_cpu.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_lcd\src\esp_lcd_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_lcd\src\esp_lcd_panel_io.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_lcd\src\esp_lcd_panel_nt35510.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_lcd\src\esp_lcd_panel_ssd1306.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_lcd\src\esp_lcd_panel_st7789.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_lcd\src\esp_lcd_panel_ops.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_lcd\i2c\esp_lcd_panel_io_i2c_v1.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_lcd\i2c\esp_lcd_panel_io_i2c_v2.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_lcd\spi\esp_lcd_panel_io_spi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_lcd\i80\esp_lcd_panel_io_i80.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_lcd\rgb\esp_lcd_panel_rgb.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_local_ctrl\src\esp_local_ctrl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_local_ctrl\src\esp_local_ctrl_handler.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_local_ctrl\proto-c\esp_local_ctrl.pb-c.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_local_ctrl\src\esp_local_ctrl_transport_ble.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_local_ctrl\src\esp_local_ctrl_transport_httpd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_mm\esp_mmu_map.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_mm\port\esp32s3\ext_mem_layout.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_mm\esp_cache_msync.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_mm\esp_cache_utils.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_mm\heap_align_hw.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_netif\esp_netif_handlers.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_netif\esp_netif_objects.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_hw_support\libesp_hw_support.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_netif\esp_netif_defaults.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_hw_support\libesp_hw_support.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_netif\lwip\esp_netif_lwip.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_netif\lwip\esp_netif_sntp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_netif\lwip\esp_netif_lwip_defaults.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_netif\lwip\netif\wlanif.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_netif\lwip\netif\ethernetif.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_netif\lwip\netif\esp_pbuf_ref.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_partition\partition.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_local_ctrl\libesp_local_ctrl.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_mm\libesp_mm.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_partition\partition_target.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_local_ctrl\libesp_local_ctrl.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_phy\src\phy_override.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_mm\libesp_mm.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_phy\src\lib_printf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_phy\src\phy_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_phy\src\phy_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_phy\esp32s3\phy_init_data.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_phy\src\btbb_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_pm\pm_locks.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_lcd\libesp_lcd.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_lcd\libesp_lcd.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_pm\pm_trace.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_pm\pm_impl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_psram\system_layer\esp_psram_mspi.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_partition\libesp_partition.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_psram\system_layer\esp_psram.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_partition\libesp_partition.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_psram\esp32s3\esp_psram_impl_octal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_psram\xip_impl\mmu_psram_flash.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_ringbuf\ringbuf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_sys.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_phy\libesp_phy.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_print.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_crc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_uart.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_spiflash.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_efuse.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_gpio.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_longjmp.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_systimer.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_phy\libesp_phy.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_wdt.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_pm\libesp_pm.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_netif\libesp_netif.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_cache_esp32s2_esp32s3.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_rom\patches\esp_rom_cache_writeback_esp32s3.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_security\src\init.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_pm\libesp_pm.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_netif\libesp_netif.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_security\src\esp_hmac.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_psram\libesp_psram.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_security\src\esp_ds.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_security\src\esp_crypto_lock.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_security\src\esp_crypto_periph_clk.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_psram\libesp_psram.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\esp_err.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\crosscore_int.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_rom\libesp_rom.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\esp_ipc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\esp_system_console.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\freertos_hooks.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\int_wdt.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_rom\libesp_rom.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\panic.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\esp_system.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\startup.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\startup_funcs.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_ringbuf\libesp_ringbuf.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\system_time.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\stack_check.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\ubsan.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\xt_wdt.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_security\libesp_security.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\task_wdt\task_wdt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\task_wdt\task_wdt_impl_timergroup.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_ringbuf\libesp_ringbuf.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_security\libesp_security.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\cpu_start.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\panic_handler.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\esp_system_chip.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\image_process.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\esp_ipc_isr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\arch\xtensa\esp_ipc_isr_port.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\arch\xtensa\esp_ipc_isr_handler.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\arch\xtensa\esp_ipc_isr_routines.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\arch\xtensa\panic_arch.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\arch\xtensa\panic_handler_asm.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\arch\xtensa\expression_with_stack.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\arch\xtensa\expression_with_stack_asm.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\arch\xtensa\debug_helpers.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\arch\xtensa\debug_helpers_asm.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\arch\xtensa\debug_stubs.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\arch\xtensa\trax.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\soc\esp32s3\highint_hdl.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\soc\esp32s3\clk.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\soc\esp32s3\reset_reason.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\soc\esp32s3\system_internal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\soc\esp32s3\cache_err_int.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_system\port\soc\esp32s3\apb_backup_dma.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_timer\src\esp_timer.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_timer\src\esp_timer_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_timer\src\ets_timer_legacy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_timer\src\system_time.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_timer\src\esp_timer_impl_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_timer\src\esp_timer_impl_systimer.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_vfs_console\vfs_console.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_wifi\src\lib_printf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_wifi\src\mesh_event.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_wifi\src\smartconfig.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_wifi\src\wifi_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_wifi\src\wifi_default.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_wifi\src\wifi_netif.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_wifi\src\wifi_default_ap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_wifi\esp32s3\esp_adapter.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_system\libesp_system.a
+Compiling .pio\build\seeed_xiao_esp32s3\esp_wifi\regulatory\esp_wifi_regulatory.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\esp_wifi\src\smartconfig_ack.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\espcoredump\src\core_dump_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\espcoredump\src\core_dump_common.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_system\libesp_system.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_vfs_console\libesp_vfs_console.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_timer\libesp_timer.a
+Compiling .pio\build\seeed_xiao_esp32s3\espcoredump\src\core_dump_flash.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\espcoredump\src\core_dump_uart.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\espcoredump\src\core_dump_elf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\espcoredump\src\core_dump_binary.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\espcoredump\src\core_dump_sha.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_timer\libesp_timer.a
+Compiling .pio\build\seeed_xiao_esp32s3\espcoredump\src\core_dump_crc.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_vfs_console\libesp_vfs_console.a
+Compiling .pio\build\seeed_xiao_esp32s3\espcoredump\src\port\xtensa\core_dump_port.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\espcoredump\src\port\xtensa\core_dump_stack_switch.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__coco_detect\coco_detect.cpp.o
+Packing YOLO model into
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\dl_fft_f32.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\dl_fft_s16.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\dl_rfft_f32.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\dl_rfft_s16.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\dl_fft_s32.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\dl_rfft_s32.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\base\dl_fft2r_fc32_ansi.c.o
+PDL3 package generated:
+  package_version: v1.0
+  package_size   : 2855904
+  package_sha256 : 7217efc85771bfbf26a94a32bf2f9a57bc7fc35d0ed9b93e4229c15d6ed0fc35
+  model_num      : 1
+  model_name     : coco_detect_yolo11n_s8_v1.espdl
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\base\dl_fft4r_fc32_ansi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\base\dl_fft2r_sc16_ansi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\base\dl_fft2r_sc16_dif_ansi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\base\dl_fft2r_sc32_ansi.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\espcoredump\libespcoredump.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\esp_wifi\libesp_wifi.a
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\base\dl_fft_base.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\base\dl_fft_table.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\base\isa\esp32s3\dl_fft2r_fc32_aes3.S.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\espcoredump\libespcoredump.a
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\base\isa\esp32s3\dl_fft4r_fc32_aes3.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__dl_fft\base\isa\esp32s3\dl_fft2r_sc16_aes3.S.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\esp_wifi\libesp_wifi.a
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\fbs_loader\src\fbs_loader.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\model\src\dl_memory_manager.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\model\src\dl_memory_manager_greedy.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\model\src\dl_model_base.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\model\src\dl_model_context.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\module\src\dl_module_attention.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\module\src\dl_module_base.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\module\src\dl_module_creator.cpp.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\espressif__dl_fft\libespressif__dl_fft.a
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\tensor\src\dl_tensor_base.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\math\src\dl_math.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\math\src\dl_math_matrix.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\tool\src\dl_tool.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\tool\src\dl_tool_cache.cpp.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\espressif__dl_fft\libespressif__dl_fft.a
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_add.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_add2d.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_and.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_attention.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_avg_pool2d.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_conv.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_div.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_dotprod.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_elemwise.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\.pio\build\seeed_xiao_esp32s3\coco_detect.espdl.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_equal.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_greater.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_greaterorequal.cpp.o
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp: In instantiation of 'void dl::base::{anonymous}::attention_forward_impl(const dl::TensorBase*, const dl::TensorBase*, const dl::TensorBase*, dl::TensorBase*, bool, float, int, int, int, AttentionTileBuffer&, const dl::base::AttentionWorkspace&, dl::AttentionLayout, const dl::base::AttentionMaskArgs&, const dl::base::AttentionExecutionContext&) [with dl::dtype_t qkv_dtype = dl::DATA_TYPE_INT8; bool causal = true]':
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1545:48:   required from 'void dl::base::attention(void*) [with feature_t = signed char]'
+ 1545 |         attention_forward_impl<qkv_dtype, true>(a.q,
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~
+ 1546 |                                                 a.k,
+      |                                                 ~~~~
+ 1547 |                                                 a.v,
+      |                                                 ~~~~
+ 1548 |                                                 a.o,
+      |                                                 ~~~~
+ 1549 |                                                 a.has_scale,
+      |                                                 ~~~~~~~~~~~~
+ 1550 |                                                 a.scale,
+      |                                                 ~~~~~~~~
+ 1551 |                                                 a.task_id,
+      |                                                 ~~~~~~~~~~
+ 1552 |                                                 a.task_count,
+      |                                                 ~~~~~~~~~~~~~
+ 1553 |                                                 a.head_chunk_size,
+      |                                                 ~~~~~~~~~~~~~~~~~~
+ 1554 |                                                 tile_buf[a.task_id],
+      |                                                 ~~~~~~~~~~~~~~~~~~~~
+ 1555 |                                                 a.workspace,
+      |                                                 ~~~~~~~~~~~~
+ 1556 |                                                 a.layout,
+      |                                                 ~~~~~~~~~
+ 1557 |                                                 a.mask,
+      |                                                 ~~~~~~~
+ 1558 |                                                 *a.execution_context);
+      |                                                 ~~~~~~~~~~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1588:1:   required from here
+ 1586 |     template void attention<T>(void *);
+      |                                      ^
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:430:15: warning: unused variable 'n_k_tiles' [-Wunused-variable]
+  430 |     const int n_k_tiles = (Lk + ATTENTION_KEY_TILE_SIZE - 1) / ATTENTION_KEY_TILE_SIZE;
+      |               ^~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:431:15: warning: unused variable 'v_tile_stride' [-Wunused-variable]
+  431 |     const int v_tile_stride = static_cast<int>(attention_v_tile_bytes(D_pad, qkv_element_size<qkv_dtype>()));
+      |               ^~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp: In instantiation of 'void dl::base::{anonymous}::attention_forward_impl(const dl::TensorBase*, const dl::TensorBase*, const dl::TensorBase*, dl::TensorBase*, bool, float, int, int, int, AttentionTileBuffer&, const dl::base::AttentionWorkspace&, dl::AttentionLayout, const dl::base::AttentionMaskArgs&, const dl::base::AttentionExecutionContext&) [with dl::dtype_t qkv_dtype = dl::DATA_TYPE_INT8; bool causal = false]':
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1560:49:   required from 'void dl::base::attention(void*) [with feature_t = signed char]'
+ 1560 |         attention_forward_impl<qkv_dtype, false>(a.q,
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~
+ 1561 |                                                  a.k,
+      |                                                  ~~~~
+ 1562 |                                                  a.v,
+      |                                                  ~~~~
+ 1563 |                                                  a.o,
+      |                                                  ~~~~
+ 1564 |                                                  a.has_scale,
+      |                                                  ~~~~~~~~~~~~
+ 1565 |                                                  a.scale,
+      |                                                  ~~~~~~~~
+ 1566 |                                                  a.task_id,
+      |                                                  ~~~~~~~~~~
+ 1567 |                                                  a.task_count,
+      |                                                  ~~~~~~~~~~~~~
+ 1568 |                                                  a.head_chunk_size,
+      |                                                  ~~~~~~~~~~~~~~~~~~
+ 1569 |                                                  tile_buf[a.task_id],
+      |                                                  ~~~~~~~~~~~~~~~~~~~~
+ 1570 |                                                  a.workspace,
+      |                                                  ~~~~~~~~~~~~
+ 1571 |                                                  a.layout,
+      |                                                  ~~~~~~~~~
+ 1572 |                                                  a.mask,
+      |                                                  ~~~~~~~
+ 1573 |                                                  *a.execution_context);
+      |                                                  ~~~~~~~~~~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1588:1:   required from here
+ 1586 |     template void attention<T>(void *);
+      |                                      ^
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:430:15: warning: unused variable 'n_k_tiles' [-Wunused-variable]
+  430 |     const int n_k_tiles = (Lk + ATTENTION_KEY_TILE_SIZE - 1) / ATTENTION_KEY_TILE_SIZE;
+      |               ^~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:431:15: warning: unused variable 'v_tile_stride' [-Wunused-variable]
+  431 |     const int v_tile_stride = static_cast<int>(attention_v_tile_bytes(D_pad, qkv_element_size<qkv_dtype>()));
+      |               ^~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp: In instantiation of 'void dl::base::{anonymous}::attention_forward_impl(const dl::TensorBase*, const dl::TensorBase*, const dl::TensorBase*, dl::TensorBase*, bool, float, int, int, int, AttentionTileBuffer&, const dl::base::AttentionWorkspace&, dl::AttentionLayout, const dl::base::AttentionMaskArgs&, const dl::base::AttentionExecutionContext&) [with dl::dtype_t qkv_dtype = dl::DATA_TYPE_INT16; bool causal = true]':
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1545:48:   required from 'void dl::base::attention(void*) [with feature_t = short int]'
+ 1545 |         attention_forward_impl<qkv_dtype, true>(a.q,
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~
+ 1546 |                                                 a.k,
+      |                                                 ~~~~
+ 1547 |                                                 a.v,
+      |                                                 ~~~~
+ 1548 |                                                 a.o,
+      |                                                 ~~~~
+ 1549 |                                                 a.has_scale,
+      |                                                 ~~~~~~~~~~~~
+ 1550 |                                                 a.scale,
+      |                                                 ~~~~~~~~
+ 1551 |                                                 a.task_id,
+      |                                                 ~~~~~~~~~~
+ 1552 |                                                 a.task_count,
+      |                                                 ~~~~~~~~~~~~~
+ 1553 |                                                 a.head_chunk_size,
+      |                                                 ~~~~~~~~~~~~~~~~~~
+ 1554 |                                                 tile_buf[a.task_id],
+      |                                                 ~~~~~~~~~~~~~~~~~~~~
+ 1555 |                                                 a.workspace,
+      |                                                 ~~~~~~~~~~~~
+ 1556 |                                                 a.layout,
+      |                                                 ~~~~~~~~~
+ 1557 |                                                 a.mask,
+      |                                                 ~~~~~~~
+ 1558 |                                                 *a.execution_context);
+      |                                                 ~~~~~~~~~~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1589:1:   required from here
+ 1586 |     template void attention<T>(void *);
+      |                                      ^
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:430:15: warning: unused variable 'n_k_tiles' [-Wunused-variable]
+  430 |     const int n_k_tiles = (Lk + ATTENTION_KEY_TILE_SIZE - 1) / ATTENTION_KEY_TILE_SIZE;
+      |               ^~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:431:15: warning: unused variable 'v_tile_stride' [-Wunused-variable]
+  431 |     const int v_tile_stride = static_cast<int>(attention_v_tile_bytes(D_pad, qkv_element_size<qkv_dtype>()));
+      |               ^~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp: In instantiation of 'void dl::base::{anonymous}::attention_forward_impl(const dl::TensorBase*, const dl::TensorBase*, const dl::TensorBase*, dl::TensorBase*, bool, float, int, int, int, AttentionTileBuffer&, const dl::base::AttentionWorkspace&, dl::AttentionLayout, const dl::base::AttentionMaskArgs&, const dl::base::AttentionExecutionContext&) [with dl::dtype_t qkv_dtype = dl::DATA_TYPE_INT16; bool causal = false]':
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1560:49:   required from 'void dl::base::attention(void*) [with feature_t = short int]'
+ 1560 |         attention_forward_impl<qkv_dtype, false>(a.q,
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~
+ 1561 |                                                  a.k,
+      |                                                  ~~~~
+ 1562 |                                                  a.v,
+      |                                                  ~~~~
+ 1563 |                                                  a.o,
+      |                                                  ~~~~
+ 1564 |                                                  a.has_scale,
+      |                                                  ~~~~~~~~~~~~
+ 1565 |                                                  a.scale,
+      |                                                  ~~~~~~~~
+ 1566 |                                                  a.task_id,
+      |                                                  ~~~~~~~~~~
+ 1567 |                                                  a.task_count,
+      |                                                  ~~~~~~~~~~~~~
+ 1568 |                                                  a.head_chunk_size,
+      |                                                  ~~~~~~~~~~~~~~~~~~
+ 1569 |                                                  tile_buf[a.task_id],
+      |                                                  ~~~~~~~~~~~~~~~~~~~~
+ 1570 |                                                  a.workspace,
+      |                                                  ~~~~~~~~~~~~
+ 1571 |                                                  a.layout,
+      |                                                  ~~~~~~~~~
+ 1572 |                                                  a.mask,
+      |                                                  ~~~~~~~
+ 1573 |                                                  *a.execution_context);
+      |                                                  ~~~~~~~~~~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1589:1:   required from here
+ 1586 |     template void attention<T>(void *);
+      |                                      ^
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:430:15: warning: unused variable 'n_k_tiles' [-Wunused-variable]
+  430 |     const int n_k_tiles = (Lk + ATTENTION_KEY_TILE_SIZE - 1) / ATTENTION_KEY_TILE_SIZE;
+      |               ^~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:431:15: warning: unused variable 'v_tile_stride' [-Wunused-variable]
+  431 |     const int v_tile_stride = static_cast<int>(attention_v_tile_bytes(D_pad, qkv_element_size<qkv_dtype>()));
+      |               ^~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp: In instantiation of 'void dl::base::{anonymous}::attention_forward_impl(const dl::TensorBase*, const dl::TensorBase*, const dl::TensorBase*, dl::TensorBase*, bool, float, int, int, int, AttentionTileBuffer&, const dl::base::AttentionWorkspace&, dl::AttentionLayout, const dl::base::AttentionMaskArgs&, const dl::base::AttentionExecutionContext&) [with dl::dtype_t qkv_dtype = dl::DATA_TYPE_FLOAT; bool causal = true]':
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1545:48:   required from 'void dl::base::attention(void*) [with feature_t = float]'
+ 1545 |         attention_forward_impl<qkv_dtype, true>(a.q,
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~
+ 1546 |                                                 a.k,
+      |                                                 ~~~~
+ 1547 |                                                 a.v,
+      |                                                 ~~~~
+ 1548 |                                                 a.o,
+      |                                                 ~~~~
+ 1549 |                                                 a.has_scale,
+      |                                                 ~~~~~~~~~~~~
+ 1550 |                                                 a.scale,
+      |                                                 ~~~~~~~~
+ 1551 |                                                 a.task_id,
+      |                                                 ~~~~~~~~~~
+ 1552 |                                                 a.task_count,
+      |                                                 ~~~~~~~~~~~~~
+ 1553 |                                                 a.head_chunk_size,
+      |                                                 ~~~~~~~~~~~~~~~~~~
+ 1554 |                                                 tile_buf[a.task_id],
+      |                                                 ~~~~~~~~~~~~~~~~~~~~
+ 1555 |                                                 a.workspace,
+      |                                                 ~~~~~~~~~~~~
+ 1556 |                                                 a.layout,
+      |                                                 ~~~~~~~~~
+ 1557 |                                                 a.mask,
+      |                                                 ~~~~~~~
+ 1558 |                                                 *a.execution_context);
+      |                                                 ~~~~~~~~~~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1590:1:   required from here
+ 1586 |     template void attention<T>(void *);
+      |                                      ^
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:430:15: warning: unused variable 'n_k_tiles' [-Wunused-variable]
+  430 |     const int n_k_tiles = (Lk + ATTENTION_KEY_TILE_SIZE - 1) / ATTENTION_KEY_TILE_SIZE;
+      |               ^~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:431:15: warning: unused variable 'v_tile_stride' [-Wunused-variable]
+  431 |     const int v_tile_stride = static_cast<int>(attention_v_tile_bytes(D_pad, qkv_element_size<qkv_dtype>()));
+      |               ^~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp: In instantiation of 'void dl::base::{anonymous}::attention_forward_impl(const dl::TensorBase*, const dl::TensorBase*, const dl::TensorBase*, dl::TensorBase*, bool, float, int, int, int, AttentionTileBuffer&, const dl::base::AttentionWorkspace&, dl::AttentionLayout, const dl::base::AttentionMaskArgs&, const dl::base::AttentionExecutionContext&) [with dl::dtype_t qkv_dtype = dl::DATA_TYPE_FLOAT; bool causal = false]':
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1560:49:   required from 'void dl::base::attention(void*) [with feature_t = float]'
+ 1560 |         attention_forward_impl<qkv_dtype, false>(a.q,
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~
+ 1561 |                                                  a.k,
+      |                                                  ~~~~
+ 1562 |                                                  a.v,
+      |                                                  ~~~~
+ 1563 |                                                  a.o,
+      |                                                  ~~~~
+ 1564 |                                                  a.has_scale,
+      |                                                  ~~~~~~~~~~~~
+ 1565 |                                                  a.scale,
+      |                                                  ~~~~~~~~
+ 1566 |                                                  a.task_id,
+      |                                                  ~~~~~~~~~~
+ 1567 |                                                  a.task_count,
+      |                                                  ~~~~~~~~~~~~~
+ 1568 |                                                  a.head_chunk_size,
+      |                                                  ~~~~~~~~~~~~~~~~~~
+ 1569 |                                                  tile_buf[a.task_id],
+      |                                                  ~~~~~~~~~~~~~~~~~~~~
+ 1570 |                                                  a.workspace,
+      |                                                  ~~~~~~~~~~~~
+ 1571 |                                                  a.layout,
+      |                                                  ~~~~~~~~~
+ 1572 |                                                  a.mask,
+      |                                                  ~~~~~~~
+ 1573 |                                                  *a.execution_context);
+      |                                                  ~~~~~~~~~~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:1590:1:   required from here
+ 1586 |     template void attention<T>(void *);
+      |                                      ^
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:430:15: warning: unused variable 'n_k_tiles' [-Wunused-variable]
+  430 |     const int n_k_tiles = (Lk + ATTENTION_KEY_TILE_SIZE - 1) / ATTENTION_KEY_TILE_SIZE;
+      |               ^~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_attention.cpp:431:15: warning: unused variable 'v_tile_stride' [-Wunused-variable]
+  431 |     const int v_tile_stride = static_cast<int>(attention_v_tile_bytes(D_pad, qkv_element_size<qkv_dtype>()));
+      |               ^~~~~~~~~~~~~
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_leakyrelu.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_less.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_lessorequal.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_lut.cpp.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\espressif__coco_detect\libespressif__coco_detect.a
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_matmul.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_max.cpp.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\espressif__coco_detect\libespressif__coco_detect.a
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_max2d.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_max_pool2d.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_min.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_min2d.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_mod.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_mul.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_mul2d.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_norm.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_or.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_pad.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_pow.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_prelu.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_reduce.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_relu.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_requantize_linear.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_resize.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_rotary_embedding.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_shape.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_sub.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_sub2d.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\dl_base_xor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\kernel\dl_conv_c.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\kernel\dl_conv_kernel.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\kernel\dl_conv_loop_c.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\kernel\dl_conv_loop_mac16.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\kernel\dl_conv_loop_pie.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\detect\dl_detect_base.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\detect\dl_detect_espdet_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\detect\dl_detect_ltdetr_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\detect\dl_detect_mnp_postprocessor.cpp.o
+managed_components/espressif__esp-dl/dl/base/dl_base_rotary_embedding.cpp: In instantiation of 'void dl::base::{anonymous}::rope_rows_typed(const dl::base::RopeArgs&) [with XT = signed char; CT = short int; YT = signed char]':
+managed_components/espressif__esp-dl/dl/base/dl_base_rotary_embedding.cpp:458:49:   required from here
+  458 |         rope_rows_typed<int8_t, int16_t, int8_t>(args);
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_rotary_embedding.cpp:326:16: warning: unused variable 'simd_shape_ok' [-Wunused-variable]
+  326 |     const bool simd_shape_ok = false;
+      |                ^~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_rotary_embedding.cpp: In instantiation of 'void dl::base::{anonymous}::rope_rows_typed(const dl::base::RopeArgs&) [with XT = signed char; CT = signed char; YT = signed char]':
+managed_components/espressif__esp-dl/dl/base/dl_base_rotary_embedding.cpp:461:48:   required from here
+  461 |         rope_rows_typed<int8_t, int8_t, int8_t>(args);
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_rotary_embedding.cpp:326:16: warning: unused variable 'simd_shape_ok' [-Wunused-variable]
+  326 |     const bool simd_shape_ok = false;
+      |                ^~~~~~~~~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_rotary_embedding.cpp: In instantiation of 'void dl::base::{anonymous}::rope_rows_typed(const dl::base::RopeArgs&) [with XT = short int; CT = short int; YT = short int]':
+managed_components/espressif__esp-dl/dl/base/dl_base_rotary_embedding.cpp:464:51:   required from here
+  464 |         rope_rows_typed<int16_t, int16_t, int16_t>(args);
+      |         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^~~~~~
+managed_components/espressif__esp-dl/dl/base/dl_base_rotary_embedding.cpp:326:16: warning: unused variable 'simd_shape_ok' [-Wunused-variable]
+  326 |     const bool simd_shape_ok = false;
+      |                ^~~~~~~~~~~~~
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\detect\dl_detect_msr_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\detect\dl_detect_pico_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\detect\dl_detect_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\detect\dl_detect_yolo11_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\detect\dl_pose_yolo11_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\detect\dl_seg_yolo11_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\dl_image_bmp.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\dl_image_draw.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\dl_image_jpeg.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\dl_image_pixel_kernel.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\dl_image_ppa.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\dl_image_preprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\dl_image_process.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\recognition\dl_feat_base.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\recognition\dl_feat_image_preprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\recognition\dl_feat_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\recognition\dl_recognition_database.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\classification\dl_cls_base.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\classification\dl_cls_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\classification\hand_gesture_cls_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\classification\imagenet_cls_postprocessor.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\audio\common\dl_audio_common.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\audio\common\dl_audio_fixed_point.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\audio\common\dl_audio_wav.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\audio\speech_features\dl_fbank.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\audio\speech_features\dl_mfcc.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\audio\speech_features\dl_spectrogram.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\audio\speech_features\dl_speech_features.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\tool\isa\xtensa\dl_xtensa_bzero.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\tool\isa\tie728\dl_tie728_bzero.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\tool\isa\tie728\dl_tie728_memcpy.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\tool\isa\tie728\dl_tie728_memset.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_dotprod.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_lut.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_reduce.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_rms_normalization.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_add.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_add2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_avg_pool2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_conv2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_depthwise_conv2d_block.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_equal.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_greater.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_greaterorequal.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_less.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_lessorequal.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_matmul.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_max2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_max_pool2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_min2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_mul.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_mul2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_prelu.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_relu.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_requantize_linear.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_sub.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_sub2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_transpose.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_unaligned.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_unaligned_conv2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_unaligned_depthwise_conv2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s16_unaligned_matmul.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_add.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_add2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_avg_pool2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_conv2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_depthwise_conv2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_equal.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_greater.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_greaterorequal.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_less.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_lessorequal.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_matmul.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_max2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_max_pool2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_min2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_mul.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_mul2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_prelu.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_relu.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_requantize_linear.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_resize.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_sub.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_sub2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_transpose.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_s8_unaligned_matmul.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_w8a16_conv2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\dl\base\isa\tie728\dl_tie728_w8a16_unaligned_conv2d.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_color_common.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_color_const.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_gray2gray.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_hsv2hsv_mask.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_rgb5652gray.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_rgb5652hsv.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_rgb5652rgb565.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_rgb5652rgb888.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_rgb8882gray.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_rgb8882hsv.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_rgb8882rgb565.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_rgb8882rgb888.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_yuyv2gray.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_yuyv2hsv.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_yuyv2rgb565.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_cvt_color_yuyv2rgb888.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_gray2gray.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_hsv2hsv_mask.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_rgb5652gray.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_rgb5652hsv.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_rgb5652rgb565.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_rgb5652rgb888.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_rgb8882gray.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_rgb8882hsv.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_rgb8882rgb565.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_rgb8882rgb888.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_yuyv2gray.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_yuyv2hsv.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_yuyv2rgb565.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp-dl\vision\image\isa\tie728\dl_tie728_resize_nn_yuyv2rgb888.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\conversions\yuv.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\conversions\to_jpg.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\conversions\to_bmp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\conversions\jpge.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\driver\esp_camera.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\driver\esp_camera_af.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\driver\cam_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\driver\sensor.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\ov2640.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\ov3660.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\ov3640.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\ov5640.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\ov5640_af.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\ov7725.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\ov7670.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\nt99141.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\gc0308.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\gc2145.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\gc032a.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\bf3005.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\bf20a6.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\sc101iot.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\sc030iot.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\sc031gs.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\mega_ccm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\hm1055.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\sensors\hm0360.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\target\esp32s3\ll_cam.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp32-camera\driver\sccb-ng.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\managed_components\espressif__esp_jpeg\jpeg_decoder.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\fatfs\diskio\diskio.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\fatfs\diskio\diskio_rawflash.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\fatfs\diskio\diskio_wl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\fatfs\src\ff.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\fatfs\src\ffunicode.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\fatfs\port\freertos\ffsystem.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\fatfs\diskio\diskio_sdmmc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\fatfs\vfs\vfs_fat.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\fatfs\vfs\vfs_fat_sdmmc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\fatfs\vfs\vfs_fat_spiflash.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\espressif__esp_jpeg\libespressif__esp_jpeg.a
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\heap_idf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\app_startup.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\port_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\port_systick.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\FreeRTOS-Kernel\list.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\espressif__esp_jpeg\libespressif__esp_jpeg.a
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\FreeRTOS-Kernel\queue.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\FreeRTOS-Kernel\tasks.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\FreeRTOS-Kernel\timers.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\espressif__esp32-camera\libespressif__esp32-camera.a
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\FreeRTOS-Kernel\event_groups.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\espressif__esp32-camera\libespressif__esp32-camera.a
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\FreeRTOS-Kernel\stream_buffer.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\FreeRTOS-Kernel\portable\xtensa\port.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\FreeRTOS-Kernel\portable\xtensa\portasm.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\FreeRTOS-Kernel\portable\xtensa\xtensa_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\FreeRTOS-Kernel\portable\xtensa\xtensa_overlay_os_hook.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\esp_additions\freertos_compatibility.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\esp_additions\idf_additions_event_groups.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\freertos\esp_additions\idf_additions.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\hal_utils.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\mpu_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\efuse_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\esp32s3\efuse_hal.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\fatfs\libfatfs.a
+Compiling .pio\build\seeed_xiao_esp32s3\hal\mmu_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\cache_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\color_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\spi_flash_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\spi_flash_hal_iram.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\spi_flash_encrypt_hal_iram.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\esp32s3\clk_tree_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\systimer_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\uart_hal.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\fatfs\libfatfs.a
+Compiling .pio\build\seeed_xiao_esp32s3\hal\uart_hal_iram.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\gpio_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\rtc_io_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\timer_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\ledc_hal.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\freertos\libfreertos.a
+Compiling .pio\build\seeed_xiao_esp32s3\hal\ledc_hal_iram.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\i2c_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\i2c_hal_iram.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\rmt_hal.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\freertos\libfreertos.a
+Compiling .pio\build\seeed_xiao_esp32s3\hal\pcnt_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\mcpwm_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\uhci_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\twai_hal_v1.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\gdma_hal_top.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\gdma_hal_ahb_v1.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\i2s_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\sdm_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\sdmmc_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\adc_hal_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\adc_oneshot_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\adc_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\lcd_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\mpi_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\sha_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\aes_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\brownout_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\spi_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\spi_hal_iram.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\spi_slave_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\spi_slave_hal_iram.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\spi_slave_hd_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\spi_flash_hal_gpspi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\hmac_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\ds_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\cam_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\usb_serial_jtag_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\usb_dwc_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\usb_wrap_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\esp32s3\touch_sensor_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\touch_sensor_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\touch_sens_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\xt_wdt_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\hal\esp32s3\rtc_cntl_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\heap\heap_caps_base.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\heap\heap_caps.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\heap\heap_caps_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\heap\multi_heap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\heap\tlsf\tlsf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\heap\port\memory_layout_utils.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\heap\port\esp32s3\memory_layout.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\http_parser\http_parser.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\json\cJSON\cJSON.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\json\cJSON\cJSON_Utils.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\os\log_timestamp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\log_timestamp_common.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\hal\libhal.a
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\os\log_lock.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\buffer\log_buffers.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\hal\libhal.a
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\os\util.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\util.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\log_format_text.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\log_print.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\log.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\os\log_write.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\log_level\log_level.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\log_level\tag_log_level\tag_log_level.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\log_level\tag_log_level\linked_list\log_linked_list.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\log\src\log_level\tag_log_level\cache\log_binary_heap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\apps\sntp\sntp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\api\api_lib.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\api\api_msg.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\api\err.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\api\if_api.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\api\netbuf.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\heap\libheap.a
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\api\netdb.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\api\netifapi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\api\sockets.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\api\tcpip.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\apps\sntp\sntp.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\log\liblog.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\heap\libheap.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\json\libjson.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\log\liblog.a
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\apps\netbiosns\netbiosns.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\def.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\dns.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\json\libjson.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\http_parser\libhttp_parser.a
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\inet_chksum.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ip.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\mem.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\http_parser\libhttp_parser.a
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\memp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\netif.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\pbuf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\raw.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\stats.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\sys.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\tcp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\tcp_in.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\tcp_out.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\timeouts.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\udp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv4\autoip.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv4\dhcp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv4\etharp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv4\icmp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv4\igmp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv4\ip4.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv4\ip4_napt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv4\ip4_addr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv4\ip4_frag.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv6\dhcp6.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv6\ethip6.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv6\icmp6.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv6\inet6.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv6\ip6.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv6\ip6_addr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv6\ip6_frag.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv6\mld6.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\core\ipv6\nd6.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ethernet.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\bridgeif.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\bridgeif_fdb.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\slipif.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\auth.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\ccp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\chap-md5.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\chap-new.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\chap_ms.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\demand.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\eap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\ecp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\eui64.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\fsm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\ipcp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\ipv6cp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\lcp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\magic.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\mppe.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\multilink.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\ppp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\pppapi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\pppcrypt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\pppoe.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\pppol2tp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\pppos.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\upap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\utils.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\vj.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\port\hooks\tcp_isn_default.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\port\hooks\lwip_default_hooks.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\port\debug\lwip_debug.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\port\sockets_ext.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\port\freertos\sys_arch.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\port\if_index.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\port\acd_dhcp_check.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\port\esp32xx\vfs_lwip.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\apps\ping\esp_ping.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\apps\ping\ping.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\apps\ping\ping_sock.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\polarssl\arc4.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\polarssl\des.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\polarssl\md4.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\polarssl\md5.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\lwip\src\netif\ppp\polarssl\sha1.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\lwip\apps\dhcpserver\dhcpserver.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\esp_crt_bundle\esp_crt_bundle.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\.pio\build\seeed_xiao_esp32s3\x509_crt_bundle.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\components\mesh_net\mesh_net.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mqtt\esp-mqtt\mqtt_client.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mqtt\esp-mqtt\lib\mqtt_msg.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mqtt\esp-mqtt\lib\mqtt_outbox.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mqtt\esp-mqtt\lib\platform_esp32_idf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\abort.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\assert.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\heap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\locks.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\poll.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\libmbedtls.a
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\pthread.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\random.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\lwip\liblwip.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\libmbedtls.a
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\getentropy.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\mesh_net\libmesh_net.a
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\termios.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\stdatomic.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\time.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\sysconf.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\mesh_net\libmesh_net.a
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\realpath.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\lwip\liblwip.a
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\scandir.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\syscalls.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\reent_syscalls.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\port\esp_time_impl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\port\xtensa\stdatomic_s32c1i.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\flockfile.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\reent_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\newlib\src\newlib_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_api.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_cxx_api.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_item_hash_list.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_page.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_pagemanager.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_storage.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_handle_simple.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_handle_locked.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_partition.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_partition_lookup.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_partition_manager.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_types.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_platform.cpp.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\newlib\libnewlib.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\mqtt\libmqtt.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\newlib\libnewlib.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\mqtt\libmqtt.a
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_bootloader.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_encrypted_partition.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_bootloader_aes.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_flash\src\nvs_bootloader_xts_aes.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\nvs_sec_provider\nvs_sec_provider.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\perfmon\xtensa_perfmon_access.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\perfmon\xtensa_perfmon_apis.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\perfmon\xtensa_perfmon_masks.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protobuf-c\protobuf-c\protobuf-c\protobuf-c.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\espressif__esp-dl\libespressif__esp-dl.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\nvs_sec_provider\libnvs_sec_provider.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\nvs_sec_provider\libnvs_sec_provider.a
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\src\common\protocomm.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\perfmon\libperfmon.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\espressif__esp-dl\libespressif__esp-dl.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\perfmon\libperfmon.a
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\proto-c\constants.pb-c.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\proto-c\sec0.pb-c.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\proto-c\sec1.pb-c.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\proto-c\sec2.pb-c.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\proto-c\session.pb-c.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\src\transports\protocomm_console.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\src\transports\protocomm_httpd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\src\security\security0.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\src\security\security1.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\src\security\security2.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\src\crypto\srp6a\esp_srp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\src\crypto\srp6a\esp_srp_mpi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\protocomm\src\transports\protocomm_nimble.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\protobuf-c\libprotobuf-c.a
+Compiling .pio\build\seeed_xiao_esp32s3\pthread\pthread.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\pthread\pthread_cond_var.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\pthread\pthread_local_storage.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\pthread\pthread_rwlock.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\protobuf-c\libprotobuf-c.a
+Compiling .pio\build\seeed_xiao_esp32s3\pthread\pthread_semaphore.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\rt\FreeRTOS_POSIX_mqueue.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\rt\FreeRTOS_POSIX_utils.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\sdmmc\sdmmc_cmd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\sdmmc\sdmmc_common.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\nvs_flash\libnvs_flash.a
+Compiling .pio\build\seeed_xiao_esp32s3\sdmmc\sdmmc_init.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\nvs_flash\libnvs_flash.a
+Compiling .pio\build\seeed_xiao_esp32s3\sdmmc\sdmmc_io.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\sdmmc\sdmmc_mmc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\sdmmc\sdmmc_sd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\sdmmc\sd_pwr_ctrl\sd_pwr_ctrl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\components\sensor_drivers\sensor_dht11.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\rt\librt.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\pthread\libpthread.a
+Compiling .pio\build\seeed_xiao_esp32s3\components\sensor_drivers\sensor_fake.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\components\sensor_registry\sensor_registry.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\rt\librt.a
+Compiling .pio\build\seeed_xiao_esp32s3\soc\lldesc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\dport_access_common.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\pthread\libpthread.a
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\interrupts.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\gpio_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\uart_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\adc_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\dedic_gpio_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\gdma_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\spi_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\ledc_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\pcnt_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\rmt_periph.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\protocomm\libprotocomm.a
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\sdm_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\i2s_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\i2c_periph.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\sensor_drivers\libsensor_drivers.a
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\temperature_sensor_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\timer_periph.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\protocomm\libprotocomm.a
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\lcd_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\mcpwm_periph.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\sensor_registry\libsensor_registry.a
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\mpi_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\sdmmc_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\touch_sensor_periph.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\sensor_drivers\libsensor_drivers.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\sdmmc\libsdmmc.a
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\twai_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\wdt_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\usb_dwc_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\rtc_io_periph.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\sensor_registry\libsensor_registry.a
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\cam_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\soc\esp32s3\power_supply_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\flash_brownout_hook.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\sdmmc\libsdmmc.a
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\esp32s3\spi_flash_oct_flash_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_hpm_enable.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_chip_drivers.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_chip_generic.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_chip_issi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_chip_mxic.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_chip_gd.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_chip_winbond.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_chip_boya.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_chip_mxic_opi.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_chip_th.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\memspi_host_driver.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\soc\libsoc.a
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\cache_utils.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\flash_mmap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\flash_ops.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\soc\libsoc.a
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_wrap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\esp_flash_api.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\esp_flash_spi_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_os_func_app.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spi_flash\spi_flash_os_func_noos.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spiffs\spiffs_api.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spiffs\spiffs\src\spiffs_cache.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spiffs\spiffs\src\spiffs_check.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spiffs\spiffs\src\spiffs_gc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spiffs\spiffs\src\spiffs_hydrogen.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spiffs\spiffs\src\spiffs_nucleus.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\spiffs\esp_spiffs.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\tcp_transport\transport.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\tcp_transport\transport_ssl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\tcp_transport\transport_internal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\tcp_transport\transport_socks_proxy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\tcp_transport\transport_ws.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\components\telemetry\telemetry.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\touch_element\touch_element.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\touch_element\touch_button.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\touch_element\touch_slider.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\touch_element\touch_matrix.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\unity\unity\src\unity.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\spi_flash\libspi_flash.a
+Compiling .pio\build\seeed_xiao_esp32s3\unity\unity_compat.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\telemetry\libtelemetry.a
+Compiling .pio\build\seeed_xiao_esp32s3\unity\unity_runner.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\spi_flash\libspi_flash.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\telemetry\libtelemetry.a
+Compiling .pio\build\seeed_xiao_esp32s3\unity\unity_utils_freertos.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\unity\unity_utils_cache.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\unity\unity_utils_memory.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\unity\unity_port_esp32.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\unity\port\esp\unity_utils_memory_esp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\components\uplink\uplink.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\usb\hcd_dwc.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\spiffs\libspiffs.a
+Compiling .pio\build\seeed_xiao_esp32s3\usb\enum.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\usb\hub.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\usb\usb_helpers.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\usb\usb_host.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\usb\usb_private.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\usb\usbh.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\usb\usb_phy.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\spiffs\libspiffs.a
+Compiling .pio\build\seeed_xiao_esp32s3\vfs\vfs.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\vfs\vfs_eventfd.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\tcp_transport\libtcp_transport.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\touch_element\libtouch_element.a
+Compiling .pio\build\seeed_xiao_esp32s3\vfs\vfs_semihost.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\vfs\nullfs.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\tcp_transport\libtcp_transport.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\touch_element\libtouch_element.a
+Compiling .pio\build\seeed_xiao_esp32s3\wear_levelling\Partition.cpp.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\unity\libunity.a
+Compiling .pio\build\seeed_xiao_esp32s3\wear_levelling\SPI_Flash.cpp.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\uplink\libuplink.a
+Compiling .pio\build\seeed_xiao_esp32s3\wear_levelling\WL_Ext_Perf.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\wear_levelling\WL_Ext_Safe.cpp.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\unity\libunity.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\uplink\libuplink.a
+Compiling .pio\build\seeed_xiao_esp32s3\wear_levelling\WL_Flash.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\wear_levelling\crc32.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\wear_levelling\wear_levelling.cpp.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\src\wifi_config.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\src\wifi_scan.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\src\wifi_ctrl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\src\manager.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\src\handlers.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\src\scheme_console.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\proto-c\wifi_config.pb-c.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\proto-c\wifi_scan.pb-c.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\proto-c\wifi_ctrl.pb-c.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\proto-c\wifi_constants.pb-c.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\src\scheme_softap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wifi_provisioning\src\scheme_ble.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\usb\libusb.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\usb\libusb.a
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\port\os_xtensa.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\port\eloop.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\vfs\libvfs.a
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\ap\ap_config.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\wear_levelling\libwear_levelling.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\vfs\libvfs.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\wear_levelling\libwear_levelling.a
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\ap\ieee802_1x.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\ap\wpa_auth.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\ap\wpa_auth_ie.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\ap\pmksa_cache_auth.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\ap\sta_info.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\ap\ieee802_11.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\ap\comeback_token.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\common\sae.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\common\dragonfly.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\common\wpa_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\utils\bitfield.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\aes-siv.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\sha256-kdf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\ccmp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\aes-gcm.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\wifi_provisioning\libwifi_provisioning.a
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\crypto_ops.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\wifi_provisioning\libwifi_provisioning.a
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\dh_group5.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\dh_groups.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\ms_funcs.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\sha1-tlsprf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\sha256-tlsprf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\sha384-tlsprf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\sha256-prf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\sha1-prf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\sha384-prf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\md4-internal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\sha1-tprf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_common\eap_wsc_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\common\ieee802_11_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\chap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\eap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\eap_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\eap_mschapv2.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\eap_peap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\eap_peap_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\eap_tls.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\eap_tls_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\eap_ttls.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\mschapv2.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\eap_fast.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\eap_fast_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\eap_peer\eap_fast_pac.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\rsn_supp\pmksa_cache.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\rsn_supp\wpa.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\rsn_supp\wpa_ie.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\utils\base64.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\utils\common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\utils\ext_password.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\utils\uuid.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\utils\wpabuf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\utils\wpa_debug.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\utils\json.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\wps\wps.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\wps\wps_attr_build.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\wps\wps_attr_parse.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\wps\wps_attr_process.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\wps\wps_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\wps\wps_dev_attr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\wps\wps_enrollee.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\common\sae_pk.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\esp_eap_client.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\esp_wpa2_api_port.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\esp_wpa_main.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\esp_wpas_glue.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\esp_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\esp_wps.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\esp_wpa3.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\esp_owe.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\esp_hostap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\crypto\tls_mbedtls.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\crypto\crypto_mbedtls.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\crypto\crypto_mbedtls-bignum.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\crypto\crypto_mbedtls-rsa.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\crypto\crypto_mbedtls-ec.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\crypto\fastpsk.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\rc4.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\des-internal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\esp_supplicant\src\crypto\fastpbkdf2.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\aes-wrap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\aes-unwrap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\wpa_supplicant\src\crypto\aes-ccm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\xtensa\eri.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\xtensa\xt_trax.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\xtensa\xtensa_context.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\xtensa\xtensa_intr_asm.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\xtensa\xtensa_intr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\xtensa\xtensa_vectors.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\3rdparty\everest\library\everest.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\3rdparty\everest\library\x25519.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\3rdparty\everest\library\Hacl_Curve25519_joined.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\aes.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\aesni.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\aesce.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\aria.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\asn1parse.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\asn1write.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\base64.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\bignum.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\bignum_core.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\mbedtls\3rdparty\everest\libeverest.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\xtensa\libxtensa.a
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\bignum_mod.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\bignum_mod_raw.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\xtensa\libxtensa.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\mbedtls\3rdparty\everest\libeverest.a
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\block_cipher.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\camellia.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\wpa_supplicant\libwpa_supplicant.a
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ccm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\chacha20.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\chachapoly.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\cipher.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\cipher_wrap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\constant_time.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\cmac.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ctr_drbg.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\des.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\dhm.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\wpa_supplicant\libwpa_supplicant.a
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ecdh.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ecdsa.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ecjpake.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ecp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ecp_curves.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ecp_curves_new.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\entropy.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\entropy_poll.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\error.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\gcm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\hkdf.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\hmac_drbg.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\lmots.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\lms.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\md.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\md5.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\memory_buffer_alloc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\nist_kw.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\oid.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\padlock.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\pem.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\pk.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\pk_ecc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\pk_wrap.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\pkcs12.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\pkcs5.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\pkparse.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\pkwrite.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\platform.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\platform_util.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\poly1305.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_aead.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_cipher.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_client.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_driver_wrappers_no_static.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_ecp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_ffdh.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_hash.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_mac.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_pake.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_rsa.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_se.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_slot_management.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_crypto_storage.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_its_file.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\psa_util.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ripemd160.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\rsa.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\rsa_alt_helpers.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\sha1.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\sha256.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\sha512.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\sha3.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\threading.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\timing.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\version.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\version_features.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\sha\core\esp_sha_gdma_impl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\aes\dma\esp_aes_gdma_impl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\aes\dma\esp_aes_dma_core.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\crypto_shared_gdma\esp_crypto_shared_gdma.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\esp_hardware.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\esp_mem.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\esp_timing.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\aes\esp_aes_xts.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\aes\esp_aes_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\aes\dma\esp_aes.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\sha\esp_sha.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\sha\core\sha.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\esp_ds\esp_rsa_sign_alt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\esp_ds\esp_rsa_dec_alt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\esp_ds\esp_ds_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\esp_hmac_pbkdf2.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\bignum\esp_bignum.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\bignum\bignum_alt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\sha\core\esp_sha1.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\sha\core\esp_sha256.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\sha\core\esp_sha512.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\aes\esp_aes_gcm.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\md\esp_md.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\debug.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\mps_reader.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\mps_trace.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_cache.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_ciphersuites.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_client.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_cookie.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_debug_helpers_generated.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_msg.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_ticket.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_tls.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_tls12_client.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_tls12_server.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_tls13_keys.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_tls13_server.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_tls13_client.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\ssl_tls13_generic.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\mbedtls_debug.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\mbedtls\library\libmbedcrypto.a
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\esp_platform_time.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\port\net_sockets.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\pkcs7.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\x509.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\x509_create.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\x509_crl.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\x509_crt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\x509_csr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\x509write.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\x509write_crt.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\mbedtls\library\libmbedcrypto.a
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\library\x509write_csr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\3rdparty\p256-m\p256-m_driver_entrypoints.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\mbedtls\mbedtls\3rdparty\p256-m\p256-m\p256-m.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\xtensa\eri.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\xtensa\xt_trax.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\main\bootloader_start.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_common_loader.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_clock_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_mem.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_random.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_efuse.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\flash_encrypt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\secure_boot.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_random_esp32s3.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\bootloader_flash\src\bootloader_flash.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\mbedtls\3rdparty\p256-m\libp256m.a
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\xtensa\libxtensa.a
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\mbedtls\library\libmbedtls.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\bootloader_flash\src\flash_qio_mode.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\main\libmain.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\mbedtls\3rdparty\p256-m\libp256m.a
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\xtensa\libxtensa.a
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\mbedtls\library\libmbedtls.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\bootloader_flash\src\bootloader_flash_config_esp32s3.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\main\libmain.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_utility.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\flash_partitions.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\esp_image_format.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_sha.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_clock_loader.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_console.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_console_loader.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\esp32s3\bootloader_soc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\esp32s3\bootloader_esp32s3.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\bootloader_support\src\bootloader_panic.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\efuse\esp32s3\esp_efuse_table.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\efuse\esp32s3\esp_efuse_fields.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\mbedtls\library\libmbedx509.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\efuse\esp32s3\esp_efuse_rtc_calib.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\efuse\esp32s3\esp_efuse_utility.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\esp-idf\mbedtls\mbedtls\library\libmbedx509.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\efuse\src\esp_efuse_api.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\efuse\src\esp_efuse_fields.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\efuse\src\esp_efuse_utility.c.o
+Generating project linker script .pio\build\seeed_xiao_esp32s3\sections.ld
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\efuse\src\efuse_controller\keys\with_key_purposes\esp_efuse_api_key.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_bootloader_format\esp_bootloader_desc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_common\src\esp_err_to_name.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_hw_support\cpu.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_hw_support\port\esp32s3\esp_cpu_intr.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_hw_support\esp_memory_utils.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_hw_support\port\esp32s3\cpu_region_protect.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_hw_support\port\esp32s3\rtc_clk.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_hw_support\port\esp32s3\rtc_clk_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_hw_support\port\esp32s3\rtc_init.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_hw_support\port\esp32s3\rtc_sleep.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_hw_support\port\esp32s3\rtc_time.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\bootloader_support\libbootloader_support.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_hw_support\port\esp32s3\chip_info.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\esp_bootloader_format\libesp_bootloader_format.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_sys.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\esp_common\libesp_common.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_print.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_crc.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\efuse\libefuse.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_uart.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\esp_bootloader_format\libesp_bootloader_format.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_spiflash.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\bootloader_support\libbootloader_support.a
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\esp_common\libesp_common.a
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\efuse\libefuse.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_efuse.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_gpio.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_longjmp.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_systimer.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_wdt.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_cache_esp32s2_esp32s3.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_rom\patches\esp_rom_cache_writeback_esp32s3.S.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\esp_system\esp_err.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\hal\hal_utils.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\hal\mpu_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\hal\efuse_hal.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\esp_hw_support\libesp_hw_support.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\hal\esp32s3\efuse_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\hal\mmu_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\hal\cache_hal.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\log\src\noos\log_timestamp.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\log\src\log_timestamp_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\log\src\noos\log_lock.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\log\src\buffer\log_buffers.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\esp_hw_support\libesp_hw_support.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\log\src\noos\util.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\log\src\util.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\esp_rom\libesp_rom.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\log\src\log_format_text.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\log\src\log_print.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\esp_system\libesp_system.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\log\src\log.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\esp_rom\libesp_rom.a
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\esp_system\libesp_system.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\components\micro-ecc\uECC_verify_antifault.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\hal\libhal.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\lldesc.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\dport_access_common.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\interrupts.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\gpio_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\uart_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\adc_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\dedic_gpio_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\gdma_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\spi_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\ledc_periph.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\hal\libhal.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\pcnt_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\rmt_periph.c.o
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\log\liblog.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\sdm_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\i2s_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\i2c_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\temperature_sensor_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\timer_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\lcd_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\mcpwm_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\mpi_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\sdmmc_periph.c.o
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\log\liblog.a
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\touch_sensor_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\twai_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\wdt_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\usb_dwc_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\rtc_io_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\cam_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\soc\esp32s3\power_supply_periph.c.o
+Compiling .pio\build\seeed_xiao_esp32s3\bootloader\spi_flash\spi_flash_wrap.c.o
+Generating partitions .pio\build\seeed_xiao_esp32s3\partitions.bin
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\soc\libsoc.a
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\micro-ecc\libmicro-ecc.a
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\micro-ecc\libmicro-ecc.a
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\soc\libsoc.a
+Archiving .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\spi_flash\libspi_flash.a
+Indexing .pio\build\seeed_xiao_esp32s3\bootloader\esp-idf\spi_flash\libspi_flash.a
+Linking .pio\build\seeed_xiao_esp32s3\bootloader.elf
+Building .pio\build\seeed_xiao_esp32s3\bootloader.bin
+esptool.py v4.11.0
+Creating esp32s3 image...
+Merged 2 ELF sections
+Successfully created esp32s3 image.
+Linking .pio\build\seeed_xiao_esp32s3\firmware.elf
+Retrieving maximum program size .pio\build\seeed_xiao_esp32s3\firmware.elf
+Checking size .pio\build\seeed_xiao_esp32s3\firmware.elf
+Advanced Memory Usage is available via "PlatformIO Home > Project Inspect"
+RAM:   [==        ]  23.3% (used 76512 bytes from 327680 bytes)
+Flash: [=======   ]  74.8% (used 5492107 bytes from 7340032 bytes)
+Building .pio\build\seeed_xiao_esp32s3\firmware.bin with action:
+  "$PYTHONEXE" "$OBJCOPY" --chip esp32s3 elf2image --flash_mode ${__get_board_flash_mode(__env__)} --flash_freq ${__get_board_f_image(__env__)} --flash_size 8MB --elf-sha256-offset 0xb0 -o $TARGET $SOURCES
+Building .pio\build\seeed_xiao_esp32s3\firmware.bin
+esptool.py v4.11.0
+Creating esp32s3 image...
+Merged 2 ELF sections
+Successfully created esp32s3 image.
+======================== [SUCCESS] Took 158.67 seconds ========================

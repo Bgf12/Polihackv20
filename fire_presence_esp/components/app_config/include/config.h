@@ -1,0 +1,221 @@
+/*
+ * All tunables live here. Credentials live in secrets.h (see
+ * secrets.example.h). The vision model name lives in vision_model.h.
+ */
+#pragma once
+
+#if __has_include("secrets.h")
+#include "secrets.h"
+#else
+#warning "secrets.h not found, using placeholder credentials from secrets.example.h"
+#include "secrets.example.h"
+#endif
+
+/* ===== Mesh (R1) ======================================================= */
+#define MESH_ROUTER_SSID          SECRET_ROUTER_SSID
+#define MESH_ROUTER_PASSWORD      SECRET_ROUTER_PASSWORD
+#define MESH_CHANNEL              SECRET_ROUTER_CHANNEL
+#define MESH_ID_BYTES             SECRET_MESH_ID
+#define MESH_AP_PASSWORD          SECRET_MESH_AP_PASSWORD
+
+#define MESH_AP_AUTHMODE          WIFI_AUTH_WPA2_PSK
+#define MESH_MAX_LAYER            6
+#define MESH_AP_MAX_CONNECTIONS   6     /* children per node (max 10) */
+#define MESH_NONMESH_MAX_CONN     0     /* no plain Wi-Fi stations on the mesh AP */
+#define MESH_VOTE_PERCENTAGE      1.0f  /* root election threshold */
+#define MESH_AP_ASSOC_EXPIRE_S    10
+#define MESH_XON_QSIZE            128
+#define MESH_SEND_BLOCK_MS        100   /* max time esp_mesh_send may block (R6) */
+#define MESH_RX_BUF_SIZE          512   /* > contract A max (256) */
+
+/* ===== Node ID (R3) ==================================================== */
+#define NODE_ID_PREFIX            "node-"
+#define NODE_ID_LEN               12    /* "node-XXXXXX" + NUL */
+
+/* ===== BLE scanner (R2) ============================================== */
+#define BLE_EXPIRY_S              20    /* rolling TTL: addresses seen in the last N s */
+#define BLE_RSSI_MIN_DBM          (-72) /* count only adverts with RSSI above this */
+#define BLE_TABLE_SIZE            256   /* fixed table; full -> evict oldest */
+#define BLE_SCAN_WINDOW_MS        50    /* radio time for BLE per interval ... */
+#define BLE_SCAN_INTERVAL_MS      100   /* ... rest goes to Wi-Fi/mesh (~50 % duty) */
+#define BLE_EVICT_LOG_EVERY       100   /* rate-limit the "table full" warning */
+#define BLE_MS_TO_UNITS(ms)       ((ms) * 1000 / 625)   /* 0.625 ms units */
+
+/* ===== Camera pins: XIAO ESP32S3 Sense (fixed; no other use allowed) === */
+#define CAM_PIN_PWDN              (-1)
+#define CAM_PIN_RESET             (-1)
+#define CAM_PIN_XCLK              10
+#define CAM_PIN_SIOD              40
+#define CAM_PIN_SIOC              39
+#define CAM_PIN_Y9                48
+#define CAM_PIN_Y8                11
+#define CAM_PIN_Y7                12
+#define CAM_PIN_Y6                14
+#define CAM_PIN_Y5                16
+#define CAM_PIN_Y4                18
+#define CAM_PIN_Y3                17
+#define CAM_PIN_Y2                15
+#define CAM_PIN_VSYNC             38
+#define CAM_PIN_HREF              47
+#define CAM_PIN_PCLK              13
+#define CAM_XCLK_HZ               20000000
+
+/* ===== Vision: YOLO11n room person count (R12-R17, v5) ================
+ * One picture every VISION_CAPTURE_PERIOD_MS; people visible in it =
+ * occupancy. Model choice lives in vision_model.h + sdkconfig.defaults. */
+#define VISION_ENABLED            1
+#define VISION_FRAMESIZE          FRAMESIZE_VGA  /* 640x480, letterboxed to the 640x640 model input */
+#define VISION_RGB565_BIG_ENDIAN  1       /* esp32-camera RGB565 byte order; wrong -> bad colours */
+#define VISION_FB_COUNT           1       /* one PSRAM frame; stale frame is discarded before use */
+#define VISION_CAMERA_PSRAM_DMA   1       /* DMA straight to PSRAM: saves ~28 KB internal RAM */
+#define VISION_CAPTURE_PERIOD_MS  9000    /* start-to-start, the requested 8-10 s */
+#define VISION_MIN_YIELD_MS       100     /* minimum sleep if an inference overruns the period */
+#define VISION_WARMUP_MS          3000    /* let auto exposure / white balance settle at boot */
+#define VISION_LOCK_AUTO_CONTROLS 0       /* 1: freeze AEC/AGC/AWB after warm-up (room light
+                                             changes over a day, so auto is the default) */
+#define VISION_PERSON_CLASS       0       /* COCO class id of "person" */
+#define VISION_MIN_CONFIDENCE     0.5f    /* lower finds more distant people, more false hits */
+#define VISION_DUAL_CORE          1       /* esp-dl splits conv layers over both cores; the
+                                             core-0 half runs at VISION_TASK_PRIO (lowest) */
+#define VISION_HEALTH_TIMEOUT_MS  (3 * VISION_CAPTURE_PERIOD_MS)  /* no result -> unhealthy */
+#define VISION_PSRAM_RESERVE      (512 * 1024)  /* PSRAM left for the rest after model load */
+#define VISION_MIN_INTERNAL_FREE  (40 * 1024)   /* internal RAM that must stay free for
+                                                   Wi-Fi/mesh/BLE after the model loads */
+
+/* ===== Report format (v6: the gateway's room object on both hops) =====
+ * {"v":1,"id":"node-11EE94","people_count":4,"ble_count":9,
+ *  "sensors":{"temp_c":21.4,"hum_pct":40},"floor":1,
+ *  "room_name":"node-11EE94","online":true}
+ * The gateway treats people_count as the camera count and falls back to
+ * ble_count by itself, but only for nodes that have NEVER sent people_count. */
+#define PEOPLE_COUNT_SOURCE_VISION 1      /* camera count; key omitted while unhealthy */
+#define PEOPLE_COUNT_SOURCE_BLE    2      /* ble_count also sent as people_count */
+#define PEOPLE_COUNT_SOURCE       PEOPLE_COUNT_SOURCE_VISION
+#define REPORT_FLOOR_ENABLED      1      /* 0: omit "floor" */
+#define REPORT_FLOOR              1      /* initial floor only; the app/dashboard can change it */
+#define REPORT_COUNT_MAX          65535  /* gateway range for people_count / ble_count */
+#define REPORT_ROOM_NAME_MAX      32     /* bytes, gateway limit */
+#define REPORT_ID_MAX             24     /* characters, gateway limit */
+#define REPORT_HAZARD_MAX         15     /* characters, gateway limit */
+/* "hazard" is never generated: the gateway treats "NONE" as "clear", so a
+ * default value would cancel real alarms. The root forwards it only if a
+ * future hazard source puts it in the node report. */
+
+/* ===== Node report (mesh payload) ====================================== */
+#define CONTRACT_A_MAX_LEN        256    /* enforced in telemetry only */
+#define CONTRACT_A_VERSION        1
+#define TELEMETRY_MAX_VALUES      16     /* sensor values gathered per report */
+
+/* ===== Gateway / uplink (R5, R11) ===================================== */
+#define GW_FALLBACK_IP            "192.168.0.102"  /* beacon (Stage 4a) overrides */
+#define GW_UDP_PORT               5005
+#define UPLINK_BATCH_MS           500    /* flush a batch after this long ... */
+#define UPLINK_DGRAM_TARGET       1200   /* ... or before exceeding this size */
+#define UPLINK_ROOM_MAX_LEN       384    /* one mapped room object */
+#define UPLINK_MAX_KEY_LEN        32
+#define UPLINK_QUEUE_LEN          16     /* contract A messages waiting at root */
+#define UPLINK_REPLY_BUF          512
+#define UPLINK_POLL_MS            100
+#define UPLINK_RETRY_MS           1000
+#define UPLINK_STATS_LOG_MS       10000
+
+/* ===== Report loop (R4) ================================================ */
+#define REPORT_INTERVAL_MS        3000
+#define REPORT_JITTER_MS          300    /* +/- random jitter */
+
+/* ===== Sensors (R7, R8) ============================================== */
+#define SENSOR_MAX_SENSORS        8
+#define SENSOR_TICK_MS            100    /* sensor task wake-up granularity */
+#define SENSOR_STALE_FACTOR       3      /* value omitted if older than 3 intervals */
+#define SENSOR_FAILS_UNHEALTHY    3      /* consecutive failures -> unhealthy */
+
+/* Fake sensor (Stage 3b test only; set to 0 for production).
+ * Must stay off while DHT11 is on: both report temp_c. */
+#define SENSOR_FAKE_ENABLED       0
+#define SENSOR_FAKE_VALUE         21.4f  /* reported as temp_c */
+#define SENSOR_FAKE_INTERVAL_MS   2000
+#define SENSOR_FAKE_FAIL_EVERY    0      /* >0: every Nth read fails (tests omission) */
+
+/* DHT11 temperature + humidity (Stage 3c): temp_c, hum_pct.
+ * XIAO pin D10 = GPIO9 (also the SD-slot MOSI on the Sense board: leave the
+ * SD slot empty). Needs a 4.7-10 kOhm pull-up to 3V3 (most modules have one).
+ * Nodes without a DHT11 just mark it unhealthy and omit the keys (R8). */
+#define SENSOR_DHT11_ENABLED      1
+#define SENSOR_DHT11_GPIO         9      /* XIAO D10 */
+#define SENSOR_DHT11_INTERVAL_MS  2000   /* DHT11 allows at most 1 read/s */
+#define SENSOR_DHT11_POWERUP_MS   1500   /* no reads before this uptime */
+#define SENSOR_DHT11_START_LOW_MS 20     /* start pulse, datasheet >= 18 ms */
+#define SENSOR_DHT11_TIMEOUT_MS   20     /* a frame takes ~5 ms */
+#define SENSOR_DHT11_IDLE_US      200    /* level held this long = end of frame */
+#define SENSOR_DHT11_GLITCH_NS    1000   /* RMT input filter (max ~3000 ns) */
+#define SENSOR_DHT11_BIT_MIN_US   10     /* data high pulse: 26-28 us = 0 ... */
+#define SENSOR_DHT11_BIT_MAX_US   100    /* ... 70 us = 1 */
+#define SENSOR_DHT11_ONE_THRESH_US 48
+#define SENSOR_DHT11_TEMP_MIN_C   (-20.0f)  /* plausibility window */
+#define SENSOR_DHT11_TEMP_MAX_C   60.0f
+
+/* ===== Serial JSON telemetry + diagnostics =========================== */
+#define SERIAL_JSON_PERIOD_MS     1000
+#define DIAG_LOG_PERIOD_MS        30000
+
+/* ===== Tasks: the ONE place for stack sizes, priorities and cores ======
+ * Task           Stack   Prio  Core  Owner
+ * vision         12288   1     1     camera_vision (model load, capture, YOLO11n);
+ *                                    stack in PSRAM (task never writes flash)
+ * dl_mc1         2048    =vision 1   esp-dl worker, core-1 half of dual-core conv
+ * dl_mc0         2048    =vision 0   esp-dl worker, core-0 half. Takes the caller's
+ *                                    priority (1), so on core 0 it only gets time
+ *                                    that every networking task leaves idle
+ * cam_task       Kconfig  -    1     esp32-camera driver (CONFIG_CAMERA_CORE1)
+ * mesh_rx        4096    5     0     mesh_net  (blocks in esp_mesh_recv)
+ * uplink         4096    4     0     uplink    (root only; cJSON + UDP, non-blocking)
+ * report         4096    3     0     main.c    (telemetry every REPORT_INTERVAL_MS)
+ * sensors        4096    2     0     main.c    (sensor_registry_sample_all)
+ * serial_json    4096    1     0     main.c    (1 s JSON line + diagnostics; only
+ *                                    task that may wait on the USB console)
+ * main           4096    1     0     app_main  (init only, then returns)
+ * nimble_host    IDF default  0     NimBLE (CONFIG_BT_NIMBLE_PINNED_TO_CORE_0)
+ * Wi-Fi, lwIP, esp_timer, event loop: core 0 via sdkconfig.defaults
+ * Mutexes: ble_scanner table, sensor_registry slots; spinlock: vision snapshot
+ * Queues:  uplink (UPLINK_QUEUE_LEN x ~260 B)
+ */
+#define CORE_NET                  0
+#define CORE_VISION               1
+
+#define VISION_TASK_STACK         12288
+#define VISION_TASK_PRIO          1   /* must stay the lowest: esp-dl's core-0 worker inherits it */
+#define MESH_RX_TASK_STACK        4096
+#define MESH_RX_TASK_PRIO         5
+#define UPLINK_TASK_STACK         4096
+#define UPLINK_TASK_PRIO          4
+#define REPORT_TASK_STACK         4096
+#define REPORT_TASK_PRIO          3
+#define SENSOR_TASK_STACK         4096
+#define SENSOR_TASK_PRIO          2
+#define SERIAL_JSON_TASK_STACK    4096
+#define SERIAL_JSON_TASK_PRIO     1
+
+/* ===== Compile-time checks ============================================= */
+_Static_assert(sizeof(MESH_AP_PASSWORD) - 1 >= 8 && sizeof(MESH_AP_PASSWORD) - 1 <= 63,
+               "MESH_AP_PASSWORD must be 8..63 characters (WPA2)");
+_Static_assert(sizeof(MESH_ROUTER_SSID) - 1 <= 32, "router SSID max 32 bytes");
+_Static_assert(sizeof(MESH_ROUTER_PASSWORD) - 1 <= 64, "router password max 64 bytes");
+_Static_assert(BLE_SCAN_WINDOW_MS <= BLE_SCAN_INTERVAL_MS, "scan window must be <= interval");
+_Static_assert(BLE_SCAN_INTERVAL_MS >= 3 && BLE_SCAN_INTERVAL_MS <= 10240, "BLE scan interval 2.5 ms..10.24 s");
+_Static_assert(UPLINK_DGRAM_TARGET + 2 < 1400, "datagram must stay under 1400 bytes");
+_Static_assert(!REPORT_FLOOR_ENABLED || (REPORT_FLOOR >= -10 && REPORT_FLOOR <= 99), "gateway floor range -10..99");
+_Static_assert(NODE_ID_LEN - 1 <= REPORT_ID_MAX && NODE_ID_LEN - 1 <= REPORT_ROOM_NAME_MAX,
+               "node ID must fit the gateway id and room_name limits");
+_Static_assert(VISION_CAPTURE_PERIOD_MS >= 5000, "YOLO11n 640 needs seconds per picture");
+_Static_assert(VISION_TASK_PRIO <= SERIAL_JSON_TASK_PRIO && VISION_TASK_PRIO < SENSOR_TASK_PRIO,
+               "vision must not outrank any core-0 task (its esp-dl worker runs on core 0)");
+_Static_assert(!(SENSOR_FAKE_ENABLED && SENSOR_DHT11_ENABLED), "fake and DHT11 sensors both report temp_c");
+_Static_assert(SENSOR_DHT11_GPIO != CAM_PIN_XCLK && SENSOR_DHT11_GPIO != CAM_PIN_SIOD &&
+               SENSOR_DHT11_GPIO != CAM_PIN_SIOC && SENSOR_DHT11_GPIO != CAM_PIN_Y9 &&
+               SENSOR_DHT11_GPIO != CAM_PIN_Y8 && SENSOR_DHT11_GPIO != CAM_PIN_Y7 &&
+               SENSOR_DHT11_GPIO != CAM_PIN_Y6 && SENSOR_DHT11_GPIO != CAM_PIN_Y5 &&
+               SENSOR_DHT11_GPIO != CAM_PIN_Y4 && SENSOR_DHT11_GPIO != CAM_PIN_Y3 &&
+               SENSOR_DHT11_GPIO != CAM_PIN_Y2 && SENSOR_DHT11_GPIO != CAM_PIN_VSYNC &&
+               SENSOR_DHT11_GPIO != CAM_PIN_HREF && SENSOR_DHT11_GPIO != CAM_PIN_PCLK,
+               "DHT11 pin collides with a camera pin");
+_Static_assert(MESH_CHANNEL >= 0 && MESH_CHANNEL <= 13, "channel 0 (auto) or 1..13");
