@@ -7,25 +7,26 @@ HTTP_PORT="${3:-80}"
 BASE_URL="http://${GATEWAY_IP}:${HTTP_PORT}"
 
 # ---------------------------------------------------------------------------
-# Desktop Notification Helper (notify-send with terminal fallback)
+# Desktop Notification Helper (#notify-send with terminal fallback)
 # ---------------------------------------------------------------------------
-notify() {
-  local urgency="$1"   # low | normal | critical
-  local title="$2"
-  local body="$3"
-  local icon="dialog-information"
-
-  case "$urgency" in
-    critical) icon="dialog-error" ;;
-    normal)   icon="dialog-warning" ;;
-    low)      icon="dialog-information" ;;
-  esac
-
-  echo "🔔 [NOTIFY:${urgency^^}] ${title} — ${body}"
-  if command -v notify-send >/dev/null 2>&1; then
-    notify-send -u "$urgency" -i "$icon" -a "Building Emergency Sim" "$title" "$body" || true
-  fi
-}
+#notify() {
+  #local urgency="$1"   # low | normal | critical
+  #local title="$2"
+  #local body="$3"
+  #local icon="dialog-information"
+#
+  #case "$urgency" in
+    #critical) icon="dialog-error" ;;
+    #normal)   icon="dialog-warning" ;;
+    #low)      icon="dialog-information" ;;
+  #esac
+#
+  #echo "🔔 [NOTIFY:${urgency^^}] ${title} — ${body}"
+  #if command -v #notify-send >/dev/null 2>&1; then
+    ##notify-send -u "$urgency" -i "$icon" -a "Building Emergency Sim" "$title" "$body" || true
+    #echo "Placholder"
+  #fi
+#}
 
 # ---------------------------------------------------------------------------
 # 10-Node Building Topology: "id|floor|room_name|x|y|base_people|base_ble|base_temp"
@@ -75,7 +76,7 @@ check_status() {
   response=$(curl -s "${BASE_URL}/api/status" || echo "")
 
   if [[ -z "$response" ]]; then
-    notify "critical" "Gateway Unreachable" "No HTTP response from STM32H7 at ${BASE_URL}"
+    #notify "critical" "Gateway Unreachable" "No HTTP response from STM32H7 at ${BASE_URL}"
     return
   fi
 
@@ -87,16 +88,16 @@ check_status() {
     stale_count=$(echo "$response" | jq '[.rooms[]? | select(.stale == true)] | length')
     alert_rooms=$(echo "$response" | jq -r '[.rooms[]? | select(.hazard != "NONE" and .hazard != null) | "\(.room_name) (F\(.floor): \(.hazard))"] | join(", ")')
 
-    if [[ "$b_status" == CRITICAL* ]]; then
-      notify "critical" "🚨 SERVER ALERT: ${b_status}" "People: ${total_people} | Max Temp: ${max_temp}°C | Rooms: ${alert_rooms:-Check map}"
-    elif [[ "$b_status" == "WARNING" ]]; then
-      notify "normal" "⚠️ SERVER WARNING: ${b_status}" "People: ${total_people} | Max Temp: ${max_temp}°C | Rooms: ${alert_rooms:-Check map}"
-    fi
-
+    #if [[ "$b_status" == CRITICAL* ]]; then
+      ##notify "critical" "🚨 SERVER ALERT: ${b_status}" "People: ${total_people} | Max Temp: ${max_temp}°C | Rooms: ${alert_rooms:-Check map}"
+    #elif [[ "$b_status" == "WARNING" ]]; then
+      ##notify "normal" "⚠️ SERVER WARNING: ${b_status}" "People: ${total_people} | Max Temp: ${max_temp}°C | Rooms: ${alert_rooms:-Check map}"
+    #fi
+#
     if [[ "$stale_count" -gt 0 ]]; then
       local stale_names
       stale_names=$(echo "$response" | jq -r '[.rooms[]? | select(.stale == true) | .room_name] | join(", ")')
-      notify "critical" "📡 NODE OFFLINE (${stale_count} Stale)" "Offline rooms: ${stale_names}"
+      #notify "critical" "📡 NODE OFFLINE (${stale_count} Stale)" "Offline rooms: ${stale_names}"
     fi
 
     echo "← [GET /api/status]:"
@@ -120,7 +121,7 @@ register_map_locations
 
 # 1. Normal Baseline across all 10 rooms
 echo "[Stage 1] Normal Occupancy (10 nodes across Floors 0, 1, 2)..."
-notify "low" "Simulation Started" "Sending NORMAL baseline across 10 nodes on Floors 0, 1, and 2."
+#notify "low" "Simulation Started" "Sending NORMAL baseline across 10 nodes on Floors 0, 1, and 2."
 send_baseline_except "NONE"
 sleep 1
 check_status
@@ -128,7 +129,7 @@ sleep 3
 
 # 2. Smoke / VOC Detection on Floor 1 (Lab A) via MQ-3 -> hazard: "SMOKE"
 echo "[Stage 2] SMOKE detected in Lab A (node-0f0101)..."
-notify "normal" "Injecting Stage 2: Smoke / VOC Alert" "Lab A (Floor 1) reporting hazard: SMOKE at 44.5°C."
+#notify "normal" "Injecting Stage 2: Smoke / VOC Alert" "Lab A (Floor 1) reporting hazard: SMOKE at 44.5°C."
 send_baseline_except "node-0f0101"
 send_udp '{"v":1,"id":"node-0f0101","people_count":4,"ble_count":9,"sensors":{"temp_c":44.5},"floor":1,"hazard":"SMOKE","room_name":"Lab A","online":true}'
 sleep 1
@@ -141,7 +142,7 @@ sleep 3
 #    - Open Office 1 reports hazard: "GAS" from spreading fumes.
 #    - Ground Stairwell surges to 15 evacuees.
 echo "[Stage 3] CRITICAL_FIRE in Lab A + GAS in Open Office 1 + Stairwell Surge..."
-notify "critical" "Injecting Stage 3: Fire & Trapped Occupants" "Lab A at 74.2°C (FIRE) with 2 phone-free occupants; Ground Stairwell surging (15 people)."
+#notify "critical" "Injecting Stage 3: Fire & Trapped Occupants" "Lab A at 74.2°C (FIRE) with 2 phone-free occupants; Ground Stairwell surging (15 people)."
 send_baseline_except "node-0f0101|node-0f0102|node-0f0004"
 send_udp '{"v":1,"id":"node-0f0101","people_count":2,"ble_count":0,"sensors":{"temp_c":74.2},"floor":1,"hazard":"FIRE","room_name":"Lab A","online":true}'
 send_udp '{"v":1,"id":"node-0f0102","people_count":5,"ble_count":8,"sensors":{"temp_c":48.0},"floor":1,"hazard":"GAS","room_name":"Open Office 1","online":true}'
@@ -152,7 +153,7 @@ sleep 4
 
 # 4. Immediate Node Offline Simulation using `"online": false` per gateway spec
 echo "[Stage 4] Marking Lab A (node-0f0101) offline via \"online\": false..."
-notify "normal" "Injecting Stage 4: Node Offline" "Sending online:false for Lab A (node-0f0101) to mark room stale immediately."
+#notify "normal" "Injecting Stage 4: Node Offline" "Sending online:false for Lab A (node-0f0101) to mark room stale immediately."
 send_baseline_except "node-0f0101"
 send_udp '{"v":1,"id":"node-0f0101","people_count":2,"ble_count":0,"sensors":{"temp_c":78.0},"floor":1,"hazard":"FIRE","room_name":"Lab A","online":false}'
 sleep 1
@@ -167,6 +168,6 @@ for entry in "${NODES[@]}"; do
 done
 sleep 1
 check_status
-notify "low" "Simulation Complete — All Clear" "All 10 nodes online, evacuated, and returned to NORMAL."
+#notify "low" "Simulation Complete — All Clear" "All 10 nodes online, evacuated, and returned to NORMAL."
 
 echo "=== 10-Node Simulation Complete ==="
