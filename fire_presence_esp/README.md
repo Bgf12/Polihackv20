@@ -19,11 +19,24 @@ The spec is `../claude.md`. Every tunable lives in
   `components/camera_vision/vision_model.h`. The input size comes from the
   model: the 96x96 camera frame is downscaled to it, and centroids are scaled
   back to 96x96 coordinates. Without `ei_model/`, vision reports unhealthy.
-- Current model: Edge Impulse project 241127 "esp32-cam-object-detection",
-  FOMO int8, 48x48 grayscale, label "Human". It was trained on an ESP32-CAM
-  view of whole people, **not** on overhead views of heads, so retrain it on
-  overhead doorway images for real counting. ESP-NN is off because this export
-  has no ESP32-S3 assembly kernels.
+- Vision backend: chosen in `components/camera_vision/vision_model.h`
+  (`VISION_BACKEND`). Detections always reach the tracker in 96x96
+  coordinates, so the line and tracker settings do not depend on the backend.
+  - `VISION_BACKEND_ESPDL` (current): ESP-DL `pedestrian_detect`
+    (PicoDet int8, 224x224 RGB) from the local `esp-dl/` clone, through
+    `components/camera_vision/idf_component.yml`. The camera captures
+    240x240 RGB565. About 125 ms per inference on the S3, so expect ~5-7 FPS.
+    It is trained on side and oblique views of whole pedestrians, not on
+    overhead heads.
+    - PlatformIO does not run ESP-DL's CMake custom steps, so
+      `tools/espdl_pregen.py` (an `extra_scripts` pre-build hook) packs the
+      model, generates its `.S` embed file, and links `libfbs_model.a`.
+    - ESP-DL's configure step needs PyYAML in PlatformIO's ESP-IDF Python:
+      `~/.platformio/penv/.espidf-5.5.3/Scripts/python -m pip install pyyaml`
+  - `VISION_BACKEND_EI`: Edge Impulse project 241127 (FOMO int8, 48x48
+    grayscale, "Human"), in `ei_model/`, built by `ei_lib/`. ESP-NN is off
+    because this export has no S3 assembly kernels. It is also not trained on
+    overhead views.
 - After editing `sdkconfig.defaults`, delete `sdkconfig.seeed_xiao_esp32s3`.
 - `pio run -t upload && pio device monitor`
 - Tracker host test: `gcc -std=c11 -Wall -Wextra -I components/centroid_tracker/include

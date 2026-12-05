@@ -54,3 +54,8 @@ CONFIG_CAMERA_CORE1=y
 # ---- Compiler: -O2 (faster inference). Also avoids a GCC 14.2 internal
 # compiler error in esp_lcd_panel_rgb.c that the default -Og triggers ----
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# ---- ESP-DL ----
+# ESP-DL recommends a 64 KB data cache for speed, but that costs 32 KB of
+# internal RAM, which mesh + BLE + camera DMA need more (boot loop seen).
+CONFIG_PEDESTRIAN_DETECT_MODEL_IN_FLASH_RODATA=y

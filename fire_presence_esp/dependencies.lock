@@ -1,4 +1,42 @@
 dependencies:
+  espressif/dl_fft:
+    component_hash: 965be7152132b365061abf5fc5fc7b85e525f73b94a204cdda61cfe9572c0d77
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 0.8.0
+  espressif/esp-dl:
+    dependencies:
+    - matches:
+      - if: target in ["esp32", "esp32c2", "esp32c3", "esp32c6", "esp32p4", "esp32s2", "esp32s3"]
+        version: '>=5.3'
+      - if: target == esp32c5
+        version: '>=5.5'
+      - if: target == esp32s31
+        version: '>=6.0'
+      name: idf
+    - name: espressif/esp_new_jpeg
+      version: ^1
+    - name: espressif/dl_fft
+      version: '>=0.8.0'
+    source:
+      path: C:\Users\pield\Documents\#WORK\Polihackv20\fire_presence_esp\esp-dl\esp-dl
+      type: local
+    targets:
+    - esp32
+    - esp32c2
+    - esp32c3
+    - esp32c5
+    - esp32c6
+    - esp32p4
+    - esp32s2
+    - esp32s3
+    - esp32s31
+    version: 3.3.16
   espressif/esp32-camera:
     component_hash: 0f387314ef24dcb2b2290333c8efeb3377d5916b862efdab7d4609c7b36bb7d3
     dependencies:
@@ -23,12 +61,41 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 1.3.2
+  espressif/esp_new_jpeg:
+    component_hash: e1e7e6991193c41ed6c9fc386702aa7821433319e7aa9c3147cd3236310cd69c
+    dependencies: []
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    targets:
+    - esp32
+    - esp32s2
+    - esp32s3
+    - esp32s31
+    - esp32p4
+    - esp32c2
+    - esp32c3
+    - esp32c5
+    - esp32c6
+    - esp32c61
+    - esp32h4
+    version: 1.0.2
+  espressif/pedestrian_detect:
+    dependencies:
+    - name: espressif/esp-dl
+      override_path: ../../esp-dl
+      version: ~3.3.14
+    source:
+      path: C:\Users\pield\Documents\#WORK\Polihackv20\fire_presence_esp\esp-dl\models\pedestrian_detect
+      type: local
+    version: 0.3.4
   idf:
     source:
       type: idf
     version: 5.5.3
 direct_dependencies:
 - espressif/esp32-camera
-manifest_hash: ba556c484cc79b51086517637309cd25aeb2b15e3ea60e6d11b0761ad9447da0
+- espressif/pedestrian_detect
+manifest_hash: e591a0d83d4f45b2446c036d115624a1e3b22f98912ba80e373e4d5e126c0d18
 target: esp32s3
 version: 2.0.0

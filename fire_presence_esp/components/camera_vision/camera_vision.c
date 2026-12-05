@@ -54,8 +54,8 @@ esp_err_t camera_vision_init(void)
         .pin_vsync = CAM_PIN_VSYNC,   .pin_href = CAM_PIN_HREF,     .pin_pclk = CAM_PIN_PCLK,
         .xclk_freq_hz = CAM_XCLK_HZ,
         .ledc_timer = LEDC_TIMER_0,   .ledc_channel = LEDC_CHANNEL_0,
-        .pixel_format = PIXFORMAT_GRAYSCALE,
-        .frame_size = FRAMESIZE_96X96,
+        .pixel_format = VISION_CAM_PIXFORMAT,   /* per backend, vision_model.h */
+        .frame_size = VISION_CAM_FRAMESIZE,
         .jpeg_quality = 12,           /* unused for grayscale */
         .fb_count = VISION_FB_COUNT,
         .fb_location = CAMERA_FB_IN_PSRAM,
@@ -67,8 +67,9 @@ esp_err_t camera_vision_init(void)
         return err;
     }
     sensor_t *s = esp_camera_sensor_get();
-    ESP_LOGI(TAG, "camera PID 0x%02x, %dx%d grayscale, %d PSRAM frame buffers, GRAB_LATEST",
-             s ? s->id.PID : 0, VISION_IMG_W, VISION_IMG_H, VISION_FB_COUNT);
+    ESP_LOGI(TAG, "camera PID 0x%02x, %s, %d PSRAM frame buffers, GRAB_LATEST",
+             s ? s->id.PID : 0,
+             VISION_CAM_PIXFORMAT == PIXFORMAT_GRAYSCALE ? "grayscale" : "RGB565", VISION_FB_COUNT);
 
     s_scaled = heap_caps_malloc(VISION_IMG_W * VISION_IMG_H, MALLOC_CAP_SPIRAM);
     if (!s_scaled) {
@@ -97,6 +98,7 @@ esp_err_t camera_vision_init(void)
     return ESP_OK;
 }
 
+#if VISION_BACKEND == VISION_BACKEND_EI
 /* Returns a 96x96 grayscale image: the frame itself or a nearest-neighbour
  * downscale into s_scaled. NULL if the format is unusable. */
 static const uint8_t *frame_to_96(const camera_fb_t *fb)
@@ -114,6 +116,7 @@ static const uint8_t *frame_to_96(const camera_fb_t *fb)
     }
     return s_scaled;
 }
+#endif
 
 static void lock_auto_controls(void)
 {
@@ -143,7 +146,8 @@ static void vision_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(VISION_MIN_YIELD_MS));
             continue;
         }
-        if (!size_warned && (fb->width != VISION_IMG_W || fb->height != VISION_IMG_H)) {
+        if (!size_warned && VISION_BACKEND == VISION_BACKEND_EI &&
+            (fb->width != VISION_IMG_W || fb->height != VISION_IMG_H)) {
             ESP_LOGW(TAG, "camera delivers %ux%u: crop + downscale to %dx%d",
                      (unsigned)fb->width, (unsigned)fb->height, VISION_IMG_W, VISION_IMG_H);
             size_warned = true;
@@ -151,9 +155,15 @@ static void vision_task(void *arg)
 
         size_t n = 0;
         bool infer_ok = false;
-        const uint8_t *img = frame_to_96(fb);
+#if VISION_BACKEND == VISION_BACKEND_EI
+        const uint8_t *img = frame_to_96(fb);   /* grayscale 96x96 */
+        int iw = VISION_IMG_W, ih = VISION_IMG_H;
+#else
+        const uint8_t *img = fb->buf;           /* model resizes the frame itself */
+        int iw = fb->width, ih = fb->height;
+#endif
         if (img && s_model_ok) {
-            infer_ok = vision_infer_run(img, pts, VISION_MAX_DETECTIONS, &n, &infer_ms) == ESP_OK;
+            infer_ok = vision_infer_run(img, iw, ih, pts, VISION_MAX_DETECTIONS, &n, &infer_ms) == ESP_OK;
         }
         esp_camera_fb_return(fb);   /* image data is never kept past this point */
 

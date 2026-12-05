@@ -8,7 +8,7 @@
 
 static const char *TAG = "vision_infer";
 
-#if VISION_MODEL_AVAILABLE
+#if VISION_BACKEND == VISION_BACKEND_EI && VISION_MODEL_AVAILABLE
 /* third-party SDK headers: do not report their warnings */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wcpp"
@@ -82,9 +82,10 @@ extern "C" esp_err_t vision_infer_init(void)
     return ESP_OK;
 }
 
-extern "C" esp_err_t vision_infer_run(const uint8_t *gray, ct_point_t *out, size_t max,
+extern "C" esp_err_t vision_infer_run(const uint8_t *gray, int w, int h, ct_point_t *out, size_t max,
                                       size_t *n, uint32_t *infer_ms)
 {
+    if (w != VISION_IMG_W || h != VISION_IMG_H) return ESP_ERR_INVALID_SIZE;   /* camera_vision prepares 96x96 */
     if (EI_W == VISION_IMG_W && EI_H == VISION_IMG_H) memcpy(s_in, gray, sizeof(s_in));
     else downscale(gray);
 
@@ -115,6 +116,51 @@ extern "C" esp_err_t vision_infer_run(const uint8_t *gray, ct_point_t *out, size
     return ESP_OK;
 }
 
+#elif VISION_BACKEND == VISION_BACKEND_ESPDL
+#include <new>
+#include "pedestrian_detect.hpp"
+
+static PedestrianDetect *s_det;
+
+extern "C" esp_err_t vision_infer_init(void)
+{
+    s_det = new (std::nothrow) PedestrianDetect(PedestrianDetect::PICO_S8_V1, false);   /* load now */
+    if (!s_det) {
+        ESP_LOGE(TAG, "out of memory creating PedestrianDetect");
+        return ESP_ERR_NO_MEM;
+    }
+    ESP_LOGI(TAG, "model %s loaded (ESP-DL, weights in flash rodata, buffers in PSRAM)",
+             VISION_MODEL_PROJECT_NAME);
+    return ESP_OK;
+}
+
+extern "C" esp_err_t vision_infer_run(const uint8_t *img, int w, int h, ct_point_t *out, size_t max,
+                                      size_t *n, uint32_t *infer_ms)
+{
+    dl::image::img_t im;
+    im.data = (void *)img;
+    im.width = (uint16_t)w;
+    im.height = (uint16_t)h;
+    im.pix_type = dl::image::DL_IMAGE_PIX_TYPE_RGB565BE;   /* OV2640 RGB565 byte order */
+
+    int64_t t0 = esp_timer_get_time();
+    std::list<dl::detect::result_t> &res = s_det->run(im);
+    *infer_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
+
+    /* box centre, scaled from capture size to tracker coordinates */
+    const float sx = (float)VISION_IMG_W / w, sy = (float)VISION_IMG_H / h;
+    size_t k = 0;
+    for (const auto &r : res) {
+        if (k >= max) break;
+        if (r.score < VISION_MIN_CONFIDENCE || r.box.size() < 4) continue;
+        out[k].x = (r.box[0] + r.box[2]) / 2.0f * sx;
+        out[k].y = (r.box[1] + r.box[3]) / 2.0f * sy;
+        k++;
+    }
+    *n = k;
+    return ESP_OK;
+}
+
 #else  /* no model compiled in */
 
 extern "C" esp_err_t vision_infer_init(void)
@@ -124,7 +170,7 @@ extern "C" esp_err_t vision_infer_init(void)
     return ESP_ERR_NOT_FOUND;
 }
 
-extern "C" esp_err_t vision_infer_run(const uint8_t *gray, ct_point_t *out, size_t max,
+extern "C" esp_err_t vision_infer_run(const uint8_t *img, int w, int h, ct_point_t *out, size_t max,
                                       size_t *n, uint32_t *infer_ms)
 {
     *n = 0;

@@ -113,6 +113,16 @@ static void serial_json_task(void *arg)
     }
 }
 
+/* internal RAM is the scarce resource: log it at every boot step */
+static void log_mem(const char *step)
+{
+    ESP_LOGI(TAG, "mem %-14s internal free %6u largest %6u | psram free %7u",
+             step,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+}
+
 static void start_task(TaskFunction_t fn, const char *name, uint32_t stack, UBaseType_t prio,
                        TaskHandle_t *out)
 {
@@ -137,13 +147,7 @@ void app_main(void)
         ESP_LOGW(TAG, "PSRAM not found");
     }
 
-    /* Vision first: camera DMA wants internal RAM before Wi-Fi takes its share.
-     * Failure is not fatal (R17): BLE and mesh keep running. */
-    if (camera_vision_init() == ESP_OK) {
-        camera_vision_start();
-    } else {
-        ESP_LOGW(TAG, "vision unavailable: running BLE + mesh only");
-    }
+    log_mem("boot");
 
     const mesh_net_callbacks_t cb = {
         .on_root_rx = on_root_rx,
@@ -153,12 +157,25 @@ void app_main(void)
     ESP_ERROR_CHECK(uplink_init());
     ESP_ERROR_CHECK(mesh_net_init(&cb));
     ESP_ERROR_CHECK(mesh_net_start());
+    log_mem("after mesh");
     ESP_ERROR_CHECK(gateway_discovery_init());   /* needs lwIP, started by mesh_net_init */
     ESP_ERROR_CHECK(ble_scanner_init());
     ESP_ERROR_CHECK(ble_scanner_start());
+    log_mem("after ble");
 
     start_task(sensor_task, "sensors", SENSOR_TASK_STACK, SENSOR_TASK_PRIO, &s_sensor_task);
     start_task(report_task, "report", REPORT_TASK_STACK, REPORT_TASK_PRIO, &s_report_task);
     start_task(serial_json_task, "serial_json", SERIAL_JSON_TASK_STACK, SERIAL_JSON_TASK_PRIO, &s_serial_task);
+    log_mem("after tasks");
+
+    /* Vision LAST: it is optional (R17). Mesh, BLE and reporting get their
+     * internal RAM first; if the camera or model then cannot get memory,
+     * vision stays off instead of the node boot-looping. */
+    if (camera_vision_init() == ESP_OK && camera_vision_start() == ESP_OK) {
+        log_mem("after vision");
+    } else {
+        ESP_LOGW(TAG, "vision unavailable: running BLE + mesh only");
+        log_mem("vision failed");
+    }
     ESP_LOGI(TAG, "started %s", mesh_net_node_id());
 }
