@@ -41,6 +41,7 @@ Change it in `include/app_config.h`, or override any value from `platformio.ini`
 | Phone app | `GET /api/events`                 | Server-Sent Events, `event: status` every 1 s and on every change; `?floor=N` as above |
 | Anyone    | `GET /`                           | built-in live dashboard |
 | Anyone    | `GET /api/info`                   | IP, MAC, firmware version, ports, ETH counters, map + flash status |
+| Anyone    | `GET /api/rooms/{id}`             | one node's properties: room object, internal flags, last raw packet as received (`id` = `room_id` or node id) |
 | Phone app | `GET /api/floors`                 | floors with name, map size, node count, people, status |
 | Phone app | `GET /api/floors/{N}`             | one floor |
 | Phone app | `POST /api/floors/{N}` (or `PUT`) | add a floor / rename it: `{"floor_name":"First Floor"}` |
@@ -51,7 +52,8 @@ Change it in `include/app_config.h`, or override any value from `platformio.ini`
 | Phone app | `POST /api/room/location`         | place / move / rename one room (or several) |
 | Phone app | `POST /api/rooms/locations`       | batch "Save layout" |
 | Phone app | `PUT /api/rooms/{id}/location`    | same, id taken from the URL |
-| Admin     | `DELETE /api/room?id=101`         | forget a room (also removes its placement) |
+| Admin     | `DELETE /api/room?id=…`, `DELETE /api/rooms/{id}` | forget a room (also its floor, placement and name); `id` = `room_id` or node id, e.g. `node-11EA54` |
+| Admin     | `DELETE /api/rooms?confirm=yes[&keep_layout=1]` | **flush all nodes**: `{"ok":true,"removed":N,"kept":M}`. With `keep_layout=1`, rooms the app placed/named/assigned a floor keep their name, floor and position, and only their live data (people, hazard, sensors, last packet) is cleared. Without `confirm=yes` it returns `400`. Floors and maps are not touched. |
 | Discovery | mDNS `roomgw.local`, `_http._tcp` | |
 | Discovery | `UDP :5006`                       | 2 s broadcast beacon; send `DISCOVER` to get a unicast reply |
 
@@ -75,6 +77,7 @@ counts as `online:true`.
 | `sensors.temp_c` | stored as `temp_c` (−100 to 200 °C; out-of-range values are ignored) |
 | `sensors.hum_pct` | stored as `hum_pct`, relative humidity 0–100 % (out-of-range values are ignored); other sensors are ignored |
 | `floor` (optional) | initial floor number; used only until the app assigns the node a floor |
+| `ip` (optional) | the node's own IPv4 address, used for the camera snapshot (`http://<ip>/capture`); needed when a mesh root forwards the packet |
 
 How `id` becomes `room_id`. The numeric `room_id` is what the map, the API and
 flash persistence key on, and it is stable across reboots:
@@ -275,10 +278,61 @@ with live room markers. You can:
 * Drag a marker to move a room, or click a room card and then click the map to
   place it. This also moves the room to the floor being shown.
 * **✎** on a room card renames the room (`POST /api/room/location` with `room_name`). The new name is saved to flash and later names in ESP telemetry are ignored.
+* **📷** on a room card (or **Camera** in Properties) shows a snapshot from the node's camera.
+  The browser loads `http://<node-ip>/capture` directly from the node, so the device viewing the
+  dashboard must be able to reach the nodes on the LAN. **Capture** takes a new picture,
+  **auto 2 s** refreshes it continuously, and **open** shows the full image in a new tab.
+  The node's address is its own `"ip"` from telemetry if it sends one, otherwise the IP its
+  packets come from. With ESP-WIFI-MESH, packets come from the mesh root, so mesh nodes must send
+  `"ip":"192.168.1.57"` for the camera to work. `GET /api/rooms/{id}` shows the address used
+  (`internal.capture_url`).
+* **ⓘ** on a room card opens **Properties**: everything the gateway knows about that node as JSON (`GET /api/rooms/{id}`), including the last packet exactly as the node sent it (up to `ROOM_RAW_MAX` = 320 bytes). It refreshes every 2 s while open; **Copy** puts the JSON on the clipboard. **Delete node** removes the room (a node that is still sending comes back as a new room).
 * **Save layout** sends all your moves in one `POST /api/rooms/locations`.
 * **Upload SVG** sends a file to `POST /api/map?floor=N` for the floor shown.
 * **Placeholder map** reverts that floor to its placeholder plan.
 * **+ Floor**, **Rename floor**, **Delete floor** manage the floors.
+* **▦ All floors** (optional, off by default) switches to an overview. Every floor plan is scaled
+  down into one grid, highest floor at the top. Each floor shows its people, status, max
+  temperature and live markers with rescue ranks, and a floor with an alert is outlined in red.
+  Clicking a floor (or a floor tab) opens it in the normal editor. Editing is off in the overview,
+  and the browser remembers the choice.
+
+**Connection slots:** the gateway serves `HTTP_MAX_CONNS` (6) TCP connections at once, and a
+browser keeps several idle keep-alive connections open. When all slots are taken, a new client
+closes the connection that has been idle the longest (logged as `[http] all 6 connections in
+use: closing idle one ...`) instead of being reset. A client is only refused (TCP reset, logged)
+if every slot is busy sending.
+
+### Emergency priority panel (firefighters)
+
+While any room reports a hazard, the dashboard opens an **Emergency priority** panel on the right
+(on top on phones). It is computed in the browser from `/api/status`, so the API is unchanged.
+
+* **Incidents:** one box per hazard type: floors, the room where it **started** (the hazard that
+  has been active longest), how many sensors report it, and the max temperature.
+* **Rescue order:** every **occupied room ranks above every empty room** (lives first). Within the
+  occupied rooms the score is **people × danger²**, so a few people in the fire come before many
+  people far away from it. Danger is the highest value over all hazard rooms of:
+
+  | Position relative to a hazard | Danger |
+  |---|---|
+  | in the hazard room | 1.0 (origin 1.3) |
+  | same floor, both on the map | 0.35 – 0.8, closer is higher |
+  | same floor, not on the map | 0.5 |
+  | 1 / 2 floors **above** (smoke rises) | 0.45 / 0.3 |
+  | 1 floor below | 0.2 |
+  | elsewhere in the building | 0.1 |
+
+  This is multiplied by the incident size (+15 % per extra sensor reporting the same hazard,
+  max ×2). Then +0.3 for a room at ≥ 50 °C (+0.1 at ≥ 35 °C), and +0.15 when its sensor went
+  silent (the people count is then the last known value, marked `~`).
+* **Then the hazard rooms without people** follow ("EXTINGUISH" for the origin, "CHECK" for the
+  rest).
+* **Using it:** each entry says why it is ranked there. Clicking it switches to that floor and
+  flashes the marker. Ranks (`#1`, `#2` …) are also drawn next to the markers on the map.
+
+The ranking is an aid. It only knows what the sensors report: rooms without a node and people
+the camera or BLE count missed are not in it.
 
 ## Debug button (blue user button B1)
 
@@ -340,13 +394,30 @@ echo '{"v":1,"id":"node-a1b2c3","ble_count":2,"sensors":{"temp_c":21.4}}' | nc -
 |---------|----------|---------------|
 | `0x30000000` (1 KB) | ETH RX/TX DMA descriptors | Device, shareable, non-cacheable |
 | `0x30000400`–`0x30006580` | 12 × 1536 B RX buffers + 4 × 1536 B TX buffers | Normal, non-cacheable (32 KB region) |
-| AXI SRAM `0x24000000` | everything else, including the LwIP heap and the 7 × 24 KB floor-plan SVG buffers | cacheable (write-back) |
-| Flash `0x081C0000`–`0x081FFFFF` | saved map + layout (2 × 128 KB sectors) | not used by the firmware image |
+| D2 SRAM `0x30008000` (183 KB) | 7 × 24 KB floor-plan SVG buffers, room table | cacheable (default map), CPU only |
+| DTCM `0x20000000` (101 KB) | LwIP heap + pools, debug log ring, HTTP response scratch | not cached (TCM), CPU only |
+| AXI SRAM `0x24000000` (168 KB static) | HTTP connection buffers, everything else; the rest is stack | cacheable (write-back) |
+| Flash `0x08180000`–`0x081FFFFF` | saved floors, maps + layout (2 × 256 KB images) | not used by the firmware image |
 
 RX is zero-copy: DMA buffers are wrapped in `pbuf_custom`. TX copies each frame
 into a non-cacheable buffer. This keeps the LwIP heap cacheable, and the DMA
 never reads from flash or DTCM. Linker `ASSERT`s fail the build if the buffers
 outgrow the MPU regions.
+
+**RAM use** (after moving CPU-only buffers out of AXI SRAM): AXI 172 KB of 512 KB,
+DTCM 101 KB of 128 KB, D2 212 KB of 288 KB. Buffers tagged `.d2_bss` / `.dtcm_bss`
+are `NOLOAD` sections cleared in `main()`. Never pass them to a DMA.
+
+`GET /api/info` → `"mem"` reports the high-water marks. Read them after real use
+before shrinking anything:
+
+* `ram`: static use per bank, and how much AXI SRAM is left for the stack.
+* `stack.peak`: deepest stack use. The free stack is painted with a pattern at boot.
+* `lwip.heap` / `lwip.pools`: size, in use, `peak`, `errors` (a non-zero `errors`
+  means that pool or heap ran out).
+* `http`: connection peak, evictions and refusals, and the TX/RX buffer and
+  `/api/status` size peaks.
+* `log_dropped`: debug-log characters lost because the UART could not keep up.
 
 ## Idle sleep (low power)
 

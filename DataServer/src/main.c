@@ -35,6 +35,7 @@
 #include "ethernetif.h"
 #include "map_store.h"
 #include "net_server.h"
+#include "mem_stats.h"
 #include "persist.h"
 #include "room_state.h"
 
@@ -56,6 +57,8 @@
 
 /* Linker symbols for the ETH DMA region (see linker script). */
 extern uint8_t __eth_desc_start[], __eth_buf_end[];
+/* CPU-only NOLOAD sections outside AXI SRAM: not cleared by the startup code. */
+extern uint8_t __d2_bss_start[], __d2_bss_end[], __dtcm_bss_start[], __dtcm_bss_end[];
 
 static void mpu_config(void);
 static void system_clock_config(void);
@@ -80,6 +83,9 @@ int main(void)
     __HAL_RCC_D2SRAM2_CLK_ENABLE();
     __HAL_RCC_D2SRAM3_CLK_ENABLE();
     memset(__eth_desc_start, 0, (size_t)(__eth_buf_end - __eth_desc_start));
+    memset(__d2_bss_start, 0, (size_t)(__d2_bss_end - __d2_bss_start));
+    memset(__dtcm_bss_start, 0, (size_t)(__dtcm_bss_end - __dtcm_bss_start));
+    mem_stats_init();              /* paint the free stack for peak measurement */
 
     debug_log_init();
     leds_init();
@@ -90,6 +96,7 @@ int main(void)
                (unsigned long)(HAL_RCC_GetSysClockFreq() / 1000000u),
                (unsigned long)(HAL_RCC_GetHCLKFreq() / 1000000u),
                (unsigned long)(uintptr_t)__eth_desc_start);
+    mem_stats_log_boot();
     log_printf("[sys] rooms max %d, stale after %lu ms\r\n",
                ROOM_MAX_ROOMS, (unsigned long)ROOM_STALE_TIMEOUT_MS);
 

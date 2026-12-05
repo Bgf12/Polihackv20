@@ -12,7 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static room_t   s_rooms[ROOM_MAX_ROOMS];
+static room_t   s_rooms[ROOM_MAX_ROOMS] __attribute__((section(".d2_bss"))); /* D2 SRAM, CPU only */
 static uint32_t s_change_counter;
 static uint32_t s_layout_counter;
 static bool     s_debug;
@@ -192,6 +192,10 @@ room_upd_result_t room_state_apply(const room_update_t *u, uint32_t source_ip, u
     if (u->has_ble) {
         r->ble_devices = u->ble_count;
         r->has_ble     = true;
+    }
+    if (u->has_ip) {
+        memcpy(r->node_ip, u->ip, 4);
+        r->has_node_ip = true;
     }
     if (u->has_hum) {
         r->hum_pct = u->hum_pct;
@@ -387,6 +391,21 @@ static void debug_update(const room_update_t *u, const char *err)
     }
 }
 
+/* "192.168.1.50" -> 4 bytes; false if not a dotted-quad IPv4 address. */
+static bool parse_ipv4(const char *s, uint8_t out[4])
+{
+    for (int i = 0; i < 4; i++) {
+        int v = 0, d = 0;
+        while (*s >= '0' && *s <= '9' && d < 3) {
+            v = v * 10 + (*s++ - '0');
+            d++;
+        }
+        if (d == 0 || v > 255 || (i < 3 ? *s++ != '.' : *s != '\0')) return false;
+        out[i] = (uint8_t)v;
+    }
+    return true;
+}
+
 /* Context for the JSON record callback. */
 typedef struct {
     uint32_t    source_ip;
@@ -468,6 +487,10 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
                 u.floor     = (int8_t)v.num;
                 u.has_floor = true;
             }
+        } else if (strcmp(key, "ip") == 0) {   /* node's own address (mesh: differs from sender) */
+            if (v.type == JM_STRING && parse_ipv4(sval, u.ip)) {
+                u.has_ip = true;
+            }
         }
         /* unknown keys are ignored (forward compatible) */
     }
@@ -496,6 +519,17 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
         ctx->rejected++;
         ctx->err = "invalid";
         break;
+    }
+    if (res == ROOM_UPD_OK) {
+        /* keep the object as received, for the Properties view */
+        room_t *r = find_room(u.room_id);
+        if (r != NULL) {
+            size_t n = len < ROOM_RAW_MAX ? len : ROOM_RAW_MAX;
+            memcpy(r->last_raw, obj, n);
+            r->last_raw[n]  = '\0';
+            r->last_raw_len = (uint16_t)(len > 65535u ? 65535u : len);
+            r->last_raw_ms  = ctx->now_ms;
+        }
     }
     if (s_debug) {
         debug_update(&u, res == ROOM_UPD_OK ? NULL : ctx->err);
@@ -840,6 +874,47 @@ bool room_state_remove(uint32_t room_id)
     return ok;
 }
 
+int room_state_remove_all(bool keep_layout, int *kept)
+{
+    int removed = 0, k = 0;
+    ROOM_STATE_LOCK();
+    for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
+        room_t *r = &s_rooms[i];
+        if (!r->in_use) {
+            continue;
+        }
+        if (keep_layout && is_configured(r)) {
+            /* keep id, node id, name, floor, x/y; drop everything the node sent */
+            room_t keep = *r;
+            uint32_t now = r->last_seen_ms;
+            init_room(r, keep.room_id, now);
+            memcpy(r->node_id, keep.node_id, sizeof r->node_id);
+            memcpy(r->name, keep.name, sizeof r->name);
+            r->name_locked  = keep.name_locked;
+            r->name_default = keep.name_default;
+            r->floor        = keep.floor;
+            r->floor_locked = keep.floor_locked;
+            r->x            = keep.x;
+            r->y            = keep.y;
+            r->has_coords   = keep.has_coords;
+            r->online       = false;   /* stale / "waiting for node" until it reports */
+            r->stale        = true;
+            k++;
+            continue;
+        }
+        if (is_configured(r)) {
+            s_layout_counter++;        /* placements change: save to flash */
+        }
+        memset(r, 0, sizeof *r);
+        removed++;
+    }
+    s_change_counter++;
+    ROOM_STATE_UNLOCK();
+    if (kept) *kept = k;
+    log_printf("[rooms] flush: %d room(s) removed, %d placed/named room(s) kept\r\n", removed, k);
+    return removed;
+}
+
 void room_state_floor_totals(int floor, uint32_t now_ms, building_totals_t *t)
 {
     memset(t, 0, sizeof *t);
@@ -1083,6 +1158,72 @@ int room_state_room_json(uint32_t room_id, char *buf, size_t cap, uint32_t now_m
     const room_t *r = find_room(room_id);
     if (r != NULL) {
         jw_room(&w, r, now_ms);
+    }
+    ROOM_STATE_UNLOCK();
+    return (r == NULL || w.overflow) ? -1 : (int)w.len;
+}
+
+int room_state_room_detail_json(uint32_t room_id, char *buf, size_t cap, uint32_t now_ms)
+{
+    jw_t w = {.buf = buf, .cap = cap};
+    if (cap == 0) {
+        return -1;
+    }
+    buf[0] = '\0';
+    ROOM_STATE_LOCK();
+    const room_t *r = find_room(room_id);
+    if (r != NULL) {
+        const uint8_t *ip = (const uint8_t *)&r->source_ip; /* network byte order */
+        jw_printf(&w, "{\"room\":");
+        jw_room(&w, r, now_ms);
+        jw_printf(&w,
+                  ",\"internal\":{\"people_source\":\"%s\",\"name_locked\":%s,\"name_default\":%s,"
+                  "\"floor_locked\":%s,\"source_ip\":",
+                  r->people_counted ? "people_count (camera)" : (r->has_ble ? "ble_count" : "none"),
+                  r->name_locked ? "true" : "false", r->name_default ? "true" : "false",
+                  r->floor_locked ? "true" : "false");
+        if (r->source_ip != 0u) {
+            jw_printf(&w, "\"%u.%u.%u.%u\"", ip[0], ip[1], ip[2], ip[3]);
+        } else {
+            jw_printf(&w, "null");
+        }
+        /* camera snapshot: GET http://<node>/capture. The node's own "ip"
+         * wins; otherwise the packet's sender (correct unless a mesh root
+         * forwards for it). */
+        const uint8_t *cip = r->has_node_ip ? r->node_ip : (r->source_ip ? ip : NULL);
+        jw_printf(&w, ",\"node_ip\":");
+        if (r->has_node_ip) {
+            jw_printf(&w, "\"%u.%u.%u.%u\"", r->node_ip[0], r->node_ip[1], r->node_ip[2], r->node_ip[3]);
+        } else {
+            jw_printf(&w, "null");
+        }
+        jw_printf(&w, ",\"capture_url\":");
+        if (cip != NULL) {
+            jw_printf(&w, "\"http://%u.%u.%u.%u/capture\"", cip[0], cip[1], cip[2], cip[3]);
+        } else {
+            jw_printf(&w, "null");
+        }
+        jw_printf(&w, ",\"first_seen_ago_ms\":%lu},\"last_packet\":",
+                  (unsigned long)(now_ms - r->first_seen_ms));
+        if (r->last_raw_len == 0) {
+            jw_printf(&w, "null,\"last_packet_bytes\":0,\"last_packet_ago_ms\":null}");
+        } else {
+            /* The object passed the JSON parser, so it is embedded verbatim;
+             * if it was longer than ROOM_RAW_MAX it is sent as a (cut) string. */
+            bool cut = r->last_raw_len > ROOM_RAW_MAX;
+            for (const char *q = r->last_raw; *q != '\0' && !cut; q++) {
+                unsigned char ch = (unsigned char)*q;
+                cut = ch < 0x20u && ch != '\t' && ch != '\n' && ch != '\r'; /* not embeddable */
+            }
+            if (cut) {
+                jw_string(&w, r->last_raw);
+            } else {
+                jw_printf(&w, "%s", r->last_raw);
+            }
+            jw_printf(&w, ",\"last_packet_bytes\":%u,\"last_packet_truncated\":%s,\"last_packet_ago_ms\":%lu}",
+                      (unsigned)r->last_raw_len, cut ? "true" : "false",
+                      (unsigned long)(now_ms - r->last_raw_ms));
+        }
     }
     ROOM_STATE_UNLOCK();
     return (r == NULL || w.overflow) ? -1 : (int)w.len;

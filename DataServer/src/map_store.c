@@ -38,7 +38,8 @@ static const char DEFAULT_SVG[] =
 "</g>\n"
 "</svg>\n";
 
-static char         s_buf[MAP_POOL_BUFFERS][MAP_FLOOR_SVG_MAX_BYTES] __attribute__((aligned(32)));
+/* In D2 SRAM (cacheable, CPU only) to keep AXI SRAM free; see linker script. */
+static char         s_buf[MAP_POOL_BUFFERS][MAP_FLOOR_SVG_MAX_BYTES] __attribute__((section(".d2_bss"), aligned(32)));
 static int          s_refs[MAP_POOL_BUFFERS];
 static floor_info_t s_floors[MAX_FLOORS];
 static uint32_t     s_default_crc;
