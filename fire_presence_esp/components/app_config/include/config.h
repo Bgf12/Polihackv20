@@ -40,6 +40,44 @@
 #define BLE_SCAN_INTERVAL_MS      100   /* ... rest goes to Wi-Fi/mesh (~50 % duty) */
 #define BLE_EVICT_LOG_EVERY       100   /* rate-limit the "table full" warning */
 #define BLE_MS_TO_UNITS(ms)       ((ms) * 1000 / 625)   /* 0.625 ms units */
+#define BLE_TABLE_IN_PSRAM        1     /* device table in PSRAM (internal RAM is scarce);
+                                           falls back to internal RAM without PSRAM */
+
+/* ----- BLE filter (R19): count personal devices, ignore room fixtures ----
+ * Layer 1, rules: each advertisement is classified from its content
+ * (Apple/Microsoft data, appearance, service UUIDs) as personal, computer,
+ * accessory, tag, fixture or unknown. Rules always win over learning.
+ * Layer 2, learning (only for "unknown" devices):
+ *  - stationary: a fixed-address device present for BLE_LEARN_STATIONARY_S
+ *    with steady RSSI is a fixture
+ *  - camera: everything unknown heard while the camera has seen 0 people
+ *    for BLE_LEARN_EMPTY_S is a fixture (fixed address: learned by address;
+ *    rotating address: by a fingerprint of its advertisement layout)
+ *  Learned fixtures stay in RAM only and are forgotten after
+ *  BLE_LEARN_FORGET_S without being heard (or at reboot).
+ * ble_count = what the BLE_COUNT_* switches allow (inclusive mode counts
+ * unknown devices that have not been learned as fixtures). */
+#define BLE_COUNT_UNKNOWN         1     /* 1 inclusive (default), 0 strict: rule-identified only */
+#define BLE_COUNT_COMPUTERS       1     /* laptops/PCs: better a false positive than a miss */
+#define BLE_COUNT_ACCESSORIES     0     /* earbuds, headsets, mice: one person would count twice */
+#define BLE_COUNT_TAGS            0     /* AirTag, Tile, SmartTag: often left lying in rooms */
+
+/* Learning times. BLE_LEARN_DEMO 1 = short times for a live demo: leave
+ * the room for ~20 s and the fixtures are learned. */
+#define BLE_LEARN_DEMO            1
+#if BLE_LEARN_DEMO
+#define BLE_LEARN_EMPTY_S         20    /* camera sees 0 people this long -> learn */
+#define BLE_LEARN_STATIONARY_S    60    /* fixed address present + steady this long -> learn */
+#define BLE_LEARN_FORGET_S        600   /* learned fixture not heard this long -> forgotten */
+#else
+#define BLE_LEARN_EMPTY_S         180
+#define BLE_LEARN_STATIONARY_S    1800
+#define BLE_LEARN_FORGET_S        86400
+#endif
+#define BLE_LEARN_CAMERA          0     /* 0: no camera-based learning */
+#define BLE_LEARN_STATIONARY      1     /* 0: no stationarity learning */
+#define BLE_STATIONARY_RSSI_DEV_DB 6    /* "steady": mean RSSI deviation at most this */
+#define BLE_LEARNED_MAX           64    /* learned fixed addresses, and as many fingerprints */
 
 /* ===== Camera pins: XIAO ESP32S3 Sense (fixed; no other use allowed) === */
 #define CAM_PIN_PWDN              (-1)
@@ -196,6 +234,17 @@
 #define SERIAL_JSON_PERIOD_MS     1000
 #define DIAG_LOG_PERIOD_MS        30000
 
+/* ===== Snapshot on request (R20) ========================================
+ * GET http://<root IP>/capture returns ONE fresh JPEG picture to the
+ * computer that asked. Nothing is stored or sent anywhere else; no video.
+ * Only the mesh root has an IP on the LAN, so only the root answers.
+ * NO AUTHENTICATION: anyone on the LAN can see the room. Set 0 to remove. */
+#define CAPTURE_HTTP_ENABLED      1
+#define CAPTURE_HTTP_PORT         80
+#define CAPTURE_HTTP_PATH         "/capture"
+#define CAPTURE_JPEG_QUALITY      80      /* 1..100; VGA at 80 is ~30-60 KB */
+#define CAPTURE_TIMEOUT_MS        15000   /* the picture waits for a running inference */
+
 /* ===== Tasks: the ONE place for stack sizes, priorities and cores ======
  * Task           Stack   Prio  Core  Owner
  * vision         12288   1     1     camera_vision (model load, capture, YOLO11n);
@@ -211,10 +260,14 @@
  * sensors        4096    2     0     main.c    (sensor_registry_sample_all)
  * serial_json    4096    1     0     main.c    (1 s JSON line + diagnostics; only
  *                                    task that may wait on the USB console)
+ * httpd          4096    2     0     capture_http (R20; root only, started at the
+ *                                    first root IP; waits for the vision task, which
+ *                                    takes and JPEG-encodes the picture)
  * main           4096    1     0     app_main  (init only, then returns)
  * nimble_host    IDF default  0     NimBLE (CONFIG_BT_NIMBLE_PINNED_TO_CORE_0)
  * Wi-Fi, lwIP, esp_timer, event loop: core 0 via sdkconfig.defaults
- * Mutexes: ble_scanner table, sensor_registry slots; spinlock: vision snapshot
+ * Mutexes: ble_scanner table, sensor_registry slots, one capture at a time;
+ * spinlocks: vision snapshot, capture request hand-off
  * Queues:  uplink (UPLINK_QUEUE_LEN x ~260 B)
  */
 #define CORE_NET                  0
@@ -232,6 +285,8 @@
 #define SENSOR_TASK_PRIO          2
 #define SERIAL_JSON_TASK_STACK    4096
 #define SERIAL_JSON_TASK_PRIO     1
+#define CAPTURE_HTTP_TASK_STACK   4096
+#define CAPTURE_HTTP_TASK_PRIO    2   /* below report/uplink/mesh; it only copies bytes */
 
 /* ===== Compile-time checks ============================================= */
 _Static_assert(sizeof(MESH_AP_PASSWORD) - 1 >= 8 && sizeof(MESH_AP_PASSWORD) - 1 <= 63,
@@ -265,3 +320,10 @@ _Static_assert(SENSOR_GAS_SAMPLES >= 1 && SENSOR_GAS_SAMPLES <= 1024, "gas sampl
 HAZARD_RULES(HAZARD_RULE_CHECK)
 _Static_assert(sizeof(HAZARD_SAFE_VALUE) - 1 <= REPORT_HAZARD_MAX, "HAZARD_SAFE_VALUE too long");
 _Static_assert(MESH_CHANNEL >= 0 && MESH_CHANNEL <= 13, "channel 0 (auto) or 1..13");
+_Static_assert(BLE_LEARN_EMPTY_S > 0 && BLE_LEARN_STATIONARY_S > BLE_EXPIRY_S,
+               "learning times: stationary must exceed the BLE TTL");
+_Static_assert(BLE_LEARN_FORGET_S > BLE_LEARN_STATIONARY_S && BLE_LEARN_FORGET_S > BLE_LEARN_EMPTY_S,
+               "a learned fixture must outlive the time it took to learn");
+_Static_assert(CAPTURE_JPEG_QUALITY >= 1 && CAPTURE_JPEG_QUALITY <= 100, "JPEG quality 1..100");
+_Static_assert(CAPTURE_HTTP_TASK_PRIO < REPORT_TASK_PRIO, "picture requests must not delay reports");
+_Static_assert(BLE_LEARNED_MAX >= 1 && BLE_LEARNED_MAX <= 255, "learned table size");

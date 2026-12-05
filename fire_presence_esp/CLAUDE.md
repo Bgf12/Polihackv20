@@ -13,10 +13,16 @@ BLE devices are nearby, and the room's temperature and humidity, every 3 s.
 - **Camera (main people count):** every 9 s the node takes one 640x480
   picture of the whole room and runs YOLO11n (esp-dl, COCO, INT8) on it.
   The number of "person" detections is the room's `people_count`. The
-  picture never leaves the chip and is released right after inference.
-- **BLE (density estimate):** a passive NimBLE scan counts distinct
-  advertiser addresses heard above -72 dBm in the last 20 s (`ble_count`).
-  Phones rotate addresses, so this is an estimate, not a person count.
+  picture is released right after inference. The only way a picture
+  leaves the chip: one JPEG per explicit request to `http://<root IP>/capture`
+  (R20).
+- **BLE (personal-device estimate):** a passive NimBLE scan hears every
+  advertiser above -72 dBm in the last 20 s. A filter keeps phones,
+  watches, laptops and unidentified devices, and drops room fixtures (TVs,
+  beacons, thermostats), earbuds and tags: rules read the advertisement,
+  learning catches the rest (fixtures heard while the camera sees an empty
+  room, or that never move). The result is `ble_count`. Still an estimate:
+  silent phones are missed, rotating addresses can double-count.
 - **Sensors:** a DHT11 on pin D10 gives `temp_c` and `hum_pct` every 2 s,
   and a gas sensor on D9 gives `gas_mv` every 1 s (placeholder hardware: a
   potentiometer), through a pluggable sensor registry.
@@ -33,7 +39,7 @@ BLE devices are nearby, and the room's temperature and humidity, every 3 s.
 
 ```
 node:  camera --YOLO11n--------> people_count ┐
-       BLE scan ---------------> ble_count    │
+       BLE scan --rules+learn--> ble_count    │
        DHT11, gas -------------> sensors      ├-> report (every 3 s) --mesh--> root
        sensors --HAZARD_RULES--> hazard       ┘
 root:  reports from all nodes (incl. itself) -> validate -> batch -> UDP -> gateway
@@ -73,8 +79,10 @@ root:  reports from all nodes (incl. itself) -> validate -> batch -> UDP -> gate
 - `tools/pio_espdl_model.py` (PlatformIO extra script) does two things
   PlatformIO's ESP-IDF builder skips: packs the YOLO model into
   `coco_detect.espdl.S`, and links esp-dl's prebuilt `libfbs_model.a`
-- Build quirks: after adding a file to `components/sensor_drivers/` run
-  `pio run -t clean` once (the source glob runs only at configure time).
+- Build quirks: after adding a source file to any component (e.g.
+  `components/sensor_drivers/`) run `pio run -t clean` once; PlatformIO
+  does not re-run CMake configure on its own, and the link then fails with
+  undefined references.
   On Windows, nothing may hold a folder inside `managed_components/` open
   during a build (`WinError 145`), or esp-dl ends up half-deleted; then
   delete that folder and do a clean build
@@ -105,9 +113,10 @@ R1. [done] Mesh: ESP-WIFI-MESH tree, self-organizing, any node may become
     loses its IP.
 R2. [done] BLE: NimBLE observer, passive scan, 50 ms window every 100 ms
     (~50 % duty, config.h), duplicates not filtered so last-seen times
-    refresh. Only advertisements above -72 dBm count. ble_count = distinct
-    addresses seen in the last 20 s (rolling TTL). Fixed table of 256
-    entries, full -> evict oldest. Addresses stay in RAM only.
+    refresh. Only advertisements above -72 dBm count. A device is present
+    while heard within the last 20 s (rolling TTL). Fixed table of 256
+    entries (in PSRAM), full -> evict oldest. Addresses stay in RAM only.
+    ble_count = the present devices that pass the R19 filter.
 R3. [done] Node ID from the factory MAC: "node-XXXXXX" (last 3 bytes,
     uppercase hex).
 R4. [done] Each node sends one report toward the root every 3 s +/- 300 ms
@@ -183,6 +192,40 @@ R18. [built] Hazards: rules in config.h (HAZARD_RULES: enabled, name,
     fresh reading and none is active; otherwise the key is omitted (the
     gateway keeps the last hazard, so a dead sensor never clears an alarm,
     and an active alarm keeps being sent while its sensor is silent).
+R19. [built] BLE personal-device filter (user decisions 2026-12-05):
+    Layer 1, rules (ble_classify.c), per advertisement: Apple Continuity
+    types (Nearby Info, Handoff, ... = personal; AirPlay target, HomeKit,
+    iBeacon = fixture; AirPods = accessory; Find My = tag), Microsoft CDP
+    device type (phone = personal, PC/laptop = computer, Xbox/IoT =
+    fixture; Swift Pair = accessory), appearance category, 16-bit service
+    UUIDs (Fast Pair = accessory, Eddystone = fixture, Tile = tag, ...).
+    An address keeps the highest category seen (personal > computer >
+    fixture > accessory > tag > unknown).
+    Layer 2, learning (ble_filter.c), only for "unknown" devices, RAM only:
+    camera: while the camera is healthy and sees 0 people for
+    BLE_LEARN_EMPTY_S, every unknown device heard is learned as a fixture;
+    stationary: a fixed-address device present for BLE_LEARN_STATIONARY_S
+    with RSSI deviation <= 6 dB is learned. Fixed addresses are learned by
+    address, rotating ones by a fingerprint of the advertisement layout
+    (company, message types, UUIDs, appearance; not payload, not address).
+    Up to 64 of each; forgotten after BLE_LEARN_FORGET_S unheard. Rules
+    always win: a rule-identified phone is never learned away.
+    ble_count (inclusive, default) = personal + computer + unknown not
+    learned. Accessories (earbuds) and tags are not counted (switches).
+    BLE_LEARN_DEMO 1 shortens the times to 20 s / 60 s / 10 min.
+R20. [built] Picture on request (user request 2026-12-05): GET
+    http://<IP>/capture (port 80, CAPTURE_HTTP_*) returns ONE fresh JPEG of
+    the room to the requesting computer: no video, no extra pictures,
+    nothing stored, logged or sent elsewhere; the JPEG is freed after the
+    reply. Only the mesh root has a LAN IP, so only the root answers;
+    the server starts at the root's first IP (from the report task) and
+    keeps running. The vision task takes the picture (it stays the only
+    camera user): at once when idle, after the running inference otherwise
+    (wait up to CAPTURE_TIMEOUT_MS 15 s, then 503). One request at a time;
+    a requester that times out leaves cleanly. Wake-up uses a semaphore,
+    not a task notification (esp-dl's workers use notifications on the
+    vision task). Normal counting continues unchanged. No authentication.
+    CAPTURE_HTTP_ENABLED 0 compiles it out completely.
 
 ## Report format (frozen: do not change without asking)
 
@@ -243,15 +286,18 @@ authentication on ingest.
 ## Non-goals (do NOT build these)
 
 - No BLE address storage or transmission beyond RAM; counts only
-- No images, frames, crops or embeddings stored, logged or transmitted.
-  Only the count (and, at debug log level, box corners and scores) leaves
-  the vision component. No face recognition, no identification
+- No images, frames, crops or embeddings stored, logged or transmitted,
+  except R20: one JPEG per explicit HTTP request, sent only to the
+  requester. No video or picture streams, no storage. Otherwise only the
+  count (and, at debug log level, box corners and scores) leaves the
+  vision component. No face recognition, no identification
 - No OTA, no provisioning UI, no encryption beyond mesh/Wi-Fi defaults
 - No server, gateway or phone app code
 - No sensor-specific logic outside its own driver
 - No dynamic sensor discovery (compile-time config only)
 - No HTTP/SSE/MQTT/mDNS client; only UDP 5005 ingest and UDP 5006 discovery
-  (no DELETE /api/room or any other gateway endpoint)
+  (no DELETE /api/room or any other gateway endpoint). The only server is
+  the R20 picture endpoint (GET /capture)
 - No model training (the stock COCO model is used)
 - No Arduino framework, no Bluedroid, no NimBLE-Arduino
 
@@ -263,13 +309,14 @@ Components (each with a .h API, no cross-includes of internals):
 |---|---|---|
 | app_config | config.h, secrets.h | all tunables, pins, task table, compile-time checks |
 | mesh_net | init, start, send_to_root, is_root, node_id, get_status | Wi-Fi + mesh, root tracking, callbacks on_root_rx / on_root_changed / on_root_ip; knows nothing about payloads |
-| ble_scanner | init, start, get_count | NimBLE passive observer, address table |
+| ble_scanner | init, start, get_count, get_stats, set_room_empty | NimBLE passive observer; ble_classify.c (R19 rules) and ble_filter.c (table + learning) are pure logic, host-testable |
 | sensor_registry | register, sample_all, get_latest | holds drivers, health, latest values; slow sensors never block get_latest |
 | sensor_drivers | one .c per sensor (sensor_dht11.c, sensor_gas.c, sensor_fake.c) | implement sensor_driver_t |
 | hazard | evaluate(values, n) | R18 rules -> hazard string; pure logic, host-testable, used by telemetry |
 | telemetry | build_report(buf, len) | builds the node report (format above) from mesh_net, ble_scanner, registry, camera_vision |
 | uplink | init, set_active, submit | root only: validate, batch, UDP send, read replies |
-| camera_vision | init, start, get_snapshot, state_name | camera + esp-dl YOLO11n (vision_infer.cpp, vision_model.h) |
+| capture_http | start | R20: esp_http_server, GET /capture -> camera_vision_capture_jpeg |
+| camera_vision | init, start, get_snapshot, state_name, capture_jpeg | camera + esp-dl YOLO11n (vision_infer.cpp, vision_model.h) |
 | centroid_tracker | init, update, get_counts | pure logic, host-tested; UNUSED since v5, kept for a possible doorway mode |
 | gateway_discovery | init, get_ip, notify_failure | [todo] R9 |
 | src/main.c, sensor_table.c | | wiring, report task, sensor task, serial JSON task; the sensor registry table |
@@ -295,6 +342,7 @@ Rules:
 | report | 0 | 3 | every 3 s |
 | sensors | 0 | 2 | sample_all every 100 ms tick |
 | serial_json | 0 | 1 | only task allowed to wait on the USB console |
+| httpd | 0 | 2 | R20 picture server, root only; JPEG encoding runs on the vision task |
 | vision | 1 | 1 | model load, capture, inference; stack 12 KB in PSRAM |
 | dl_mc0 / dl_mc1 | 0 / 1 | = vision (1) | esp-dl dual-core workers |
 | cam_task | 1 | driver | esp32-camera |
@@ -325,12 +373,21 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 - Frame buffer, model activations, large arrays: PSRAM. Model weights stay
   in flash (not copied). Wi-Fi buffers and DMA descriptors: internal
 - Caches stay at default size (see Environment)
+- R20 costs ~8 KB static internal RAM (7.4 KB = esp32-camera's jpge
+  Huffman tables, .bss) plus the httpd task and sockets on the root (logged
+  at start). Moving jpge's .bss to PSRAM needs
+  SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY, which also moves lwIP/Wi-Fi/BT
+  .bss to PSRAM: not done (networking timing). CAPTURE_HTTP_ENABLED 0
+  removes all of it
 
 ### Diagnostics
 
 - Serial JSON, one line per second from the lowest-priority task:
-  healthy `{"occupancy":N,"ble_count":B,"inference_ms":T,"vision_age_ms":A,"frames":F,"heap":H}`;
-  unhealthy `{"vision":"unhealthy","vision_state":S,"state_ms":M,"vision_detail":"...","ble_count":B,"heap":H}`
+  healthy `{"occupancy":N,"ble_count":B,"ble":{...},"inference_ms":T,"vision_age_ms":A,"frames":F,"heap":H}`;
+  unhealthy `{"vision":"unhealthy","vision_state":S,"state_ms":M,"vision_detail":"...","ble_count":B,"ble":{...},"heap":H}`;
+  `"ble"` = per-class counts {personal, computer, unknown, learned,
+  fixture, accessory, tag, total, known_fixtures, learning} (debug only,
+  never in reports)
 - vision_state: disabled, no_psram, camera_failed, wait_start,
   loading_model, model_failed (detail says why), warming_up, capturing,
   inferring, idle. A state whose state_ms keeps growing is stuck
@@ -356,7 +413,15 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 - people_count is a snapshot up to ~9 s + inference time old
 - Gateway keeps the last people_count of a node whose camera fails (it does
   not fall back to ble_count once people_count was ever sent)
-- BLE count is addresses, not people (address rotation inflates it)
+- BLE count is devices, not people: many Android phones do not advertise
+  at all, a watch connected to its phone may go quiet, and a rotating
+  address can count twice inside the 20 s window
+- BLE learning mistakes: an unknown personal device (e.g. an Android phone
+  left in the room) heard while the camera sees nobody is learned, and
+  later phones with the same advertisement layout are ignored until it is
+  forgotten (BLE_LEARN_FORGET_S). A person the camera misses can do the
+  same. Rule codes (Apple/Microsoft/appearance) are from public sources
+  and may need additions; unknown devices are counted meanwhile
 - Wi-Fi/BLE coexistence drops some advertisements; scan duty is configurable
 - Root changeover: uplink state is rebuilt on the new root; a root silent
   for >15 s turns every room stale at the gateway
@@ -370,6 +435,8 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 - Gas thresholds are in placeholder millivolts; a real sensor (e.g. MQ-2)
   needs warm-up time and its own calibration before SMOKE means smoke
 - No authentication on gateway ingest
+- R20 picture endpoint has no authentication: anyone on the LAN can see
+  the room (privacy). Pictures can be up to one inference time late
 - sdkconfig.defaults vs. a stale generated sdkconfig
 - Thermal: inference loads both cores for seconds every 9 s in a small
   enclosure; the period is configurable
@@ -386,6 +453,8 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
   + vision_model.h
 - Doorway mode with centroid_tracker (needs a fast model and frame rate)
 - Per-node room_name / floor / room_id override via NVS
+- BLE: merge a rotated address with its predecessor (payload continuity);
+  keep learned fixtures across reboots (needs a spec change: RAM only today)
 - Send immediately on a large change or hazard change
 - Extra report fields (uptime, seq) as new keys
 - Swappable uplink transport (HTTP POST /api/room)
@@ -427,6 +496,10 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 - Hazards (R18, user request): FIRE from temperature, SMOKE from the gas
   sensor, SAFE otherwise; rules and thresholds in config.h; SAFE only with
   fresh readings, omitted otherwise, so no stale data clears an alarm
+- BLE filter (R19): rules + learning combined; ble_count = filtered,
+  inclusive (unknown counts); laptops counted, earbuds and tags not
+  ("better a false positive than a false negative"); learned fixtures in
+  RAM only; learning times configurable with a demo switch
 - Gas sensor placeholder: potentiometer on D9, reported as calibrated
   millivolts (gas_mv) so the threshold stays meaningful when a real sensor
   replaces it
@@ -443,7 +516,7 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 ## Stages and process
 
 Done: 1 (mesh), 2 (BLE), 3 (combined report over mesh), 3b (sensor registry),
-3c (DHT11), gas sensor + hazards (R18, built, not yet on hardware), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
+3c (DHT11), gas sensor + hazards (R18), BLE filter (R19), picture on request (R20) (all built, not yet on hardware), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
 dual-core, memory fixes; user reports "kind of accurate occupancy").
 To do: 4a (gateway_discovery, R9), 4c (offline children R10 and root
 changeover check), 5 (diagnostics and hardening).
@@ -462,6 +535,10 @@ gateway dashboard and tools/sim_esp_nodes.py running alongside.
 - VISION_CAPTURE_PERIOD_MS (9000): keep well above the logged `infer=`
 - BLE_RSSI_MIN_DBM (-72): read a known phone's RSSI at the room edge, set the
   cutoff a few dB below; repeat just outside the room
+- BLE filter: watch the serial `"ble"` object. Many `unknown` in an empty
+  room = fixtures not yet learned (wait BLE_LEARN_EMPTY_S, or use
+  BLE_LEARN_DEMO 1). A phone in `learned` = it was in the room while the
+  camera saw nobody
 - VISION_LOCK_AUTO_CONTROLS: only for rooms with constant lighting
 - Hazard thresholds (HAZARD_*_ON / _OFF): watch `gas_mv` / `temp_c` in the
   reports, set ON where the alarm should start and OFF a little below
@@ -498,4 +575,6 @@ anything that breaks the frozen report format, then implement."
   mesh/gateway contracts dropped, people_count = camera only, hazard never
   generated, floor added); vision state in serial JSON; camera PSRAM DMA
   and vision stack in PSRAM to free internal RAM. Later: gas sensor on D9
-  (potentiometer placeholder) and hazard rules (R18: FIRE, SMOKE, SAFE)
+  (potentiometer placeholder) and hazard rules (R18: FIRE, SMOKE, SAFE);
+  BLE personal-device filter (R19: rules + camera/stationarity learning);
+  picture on request (R20: GET /capture on the root, one JPEG, no auth)

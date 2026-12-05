@@ -5,7 +5,7 @@ person counter (esp-dl YOLO11n on the camera, one picture every 9 s), and
 pluggable sensors (DHT11 temperature/humidity), reported over ESP-WIFI-MESH to
 the Room Gateway.
 
-The spec is `../claude.md`. Every tunable lives in
+The spec is `CLAUDE.md`. Every tunable lives in
 `components/app_config/include/config.h`.
 
 ## Build
@@ -19,7 +19,7 @@ The spec is `../claude.md`. Every tunable lives in
   upload flashes code and model. The model is chosen in `sdkconfig.defaults`
   (`CONFIG_*COCO_DETECT*`) and `components/camera_vision/vision_model.h`.
 - After editing `sdkconfig.defaults`, delete `sdkconfig.seeed_xiao_esp32s3`.
-- After adding a new file to `components/sensor_drivers/`, run `pio run -t clean` once.
+- After adding a source file to any component, run `pio run -t clean` once.
 - `pio run -t upload && pio device monitor` (the upload writes about 5.5 MB)
 
 ## What the numbers mean
@@ -30,9 +30,26 @@ Every report, node to root and root to gateway, is the gateway's room object:
      "sensors":{"temp_c":21.4,"hum_pct":40},"floor":1,
      "room_name":"node-11EE94","online":true}
 
-- `ble_count`: distinct BLE addresses with RSSI above the cutoff seen in the
-  last 20 s. This is an **estimate**: phones rotate their addresses, so one
-  phone can count more than once.
+- `ble_count`: personal BLE devices (phones, watches, laptops and devices
+  that could not be identified) with RSSI above the cutoff, heard in the
+  last 20 s. Room fixtures (TVs, beacons, thermostats, HomeKit/Apple TV),
+  earbuds and tags are filtered out:
+  - **rules** read each advertisement (Apple, Microsoft, appearance,
+    service UUIDs);
+  - **learning** catches fixtures the rules miss: everything unidentified
+    that is heard while the camera sees an empty room for
+    `BLE_LEARN_EMPTY_S` (180 s), and fixed-address devices that stay put
+    for `BLE_LEARN_STATIONARY_S` (30 min). Learned fixtures live in RAM and
+    are relearned after a reboot.
+  - **Demo:** set `BLE_LEARN_DEMO 1` in `config.h`: leave the room for 20 s
+    and the room's devices are learned; stationary learning takes 1 min.
+  - Switches: `BLE_COUNT_UNKNOWN`, `BLE_COUNT_COMPUTERS`,
+    `BLE_COUNT_ACCESSORIES`, `BLE_COUNT_TAGS`.
+  - The serial JSON shows the breakdown: `"ble":{"personal":..,"computer":..,
+    "unknown":..,"learned":..,"fixture":..,"accessory":..,"tag":..,"total":..,
+    "known_fixtures":..,"learning":true/false}`.
+  It is still an **estimate**: many Android phones don't advertise at all,
+  and a phone that rotates its address can count twice for a few seconds.
 - `people_count`: persons YOLO11n found in the latest picture (score at least
   `VISION_MIN_CONFIDENCE`). It is a snapshot, at most 9 s plus inference time
   old. People hidden behind furniture, far away or cut off by the frame
@@ -86,9 +103,22 @@ Every report, node to root and root to gateway, is the gateway's room object:
   light changes over a day. `VISION_LOCK_AUTO_CONTROLS 1` freezes them after
   the boot warm-up.
 
+## Picture on request
+
+Open `http://<root IP>/capture` in a browser (or `curl -o room.jpg
+http://<root IP>/capture`) to get one JPEG of the room as it is now. Each
+request takes exactly one new picture; there is no video. If an inference
+is running, the picture is taken right after it (up to a few seconds).
+Only the mesh root has an IP on the LAN, so ask the root; its IP is in the
+router's client list or in the root's log. `503` means the camera is not
+available (the reply says the vision state). There is **no password**:
+anyone on the LAN can look into the room. Set `CAPTURE_HTTP_ENABLED 0` in
+`config.h` to remove the feature completely (it also frees ~8 KB RAM).
+
 ## Privacy
 
-No image, crop or embedding is stored, logged or transmitted. Each frame is
-returned to the camera driver right after inference. Only the person count
+Apart from the picture on request above, no image, crop or embedding is
+stored, logged or transmitted. Each frame is returned to the camera driver
+right after inference. Only the person count
 (in reports) and, at debug log level, box corners and scores leave the vision
 component.
