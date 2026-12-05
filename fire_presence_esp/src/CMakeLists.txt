@@ -1,2 +1,4 @@
-idf_component_register(SRCS "main.c"
-                       REQUIRES app_config mesh_net ble_scanner uplink nvs_flash esp_hw_support)
+idf_component_register(SRCS "main.c" "sensor_table.c"
+                       INCLUDE_DIRS "."
+                       REQUIRES app_config mesh_net ble_scanner sensor_registry sensor_drivers
+                                telemetry uplink nvs_flash esp_hw_support)

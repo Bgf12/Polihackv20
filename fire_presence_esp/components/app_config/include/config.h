@@ -41,7 +41,9 @@
 #define BLE_MS_TO_UNITS(ms)       ((ms) * 1000 / 625)   /* 0.625 ms units */
 
 /* ===== Contract A (mesh payload) ===================================== */
-#define CONTRACT_A_MAX_LEN        256
+#define CONTRACT_A_MAX_LEN        256    /* enforced in telemetry only */
+#define CONTRACT_A_VERSION        1
+#define TELEMETRY_MAX_VALUES      16     /* sensor values gathered per report */
 
 /* ===== Gateway / uplink (R5, R11) ===================================== */
 #define GW_FALLBACK_IP            "192.168.0.102"  /* beacon (Stage 4a) overrides */
@@ -61,10 +63,24 @@
 #define REPORT_JITTER_MS          300    /* +/- random jitter (R4) */
 
 
+/* ===== Sensors (R7, R8) ============================================== */
+#define SENSOR_MAX_SENSORS        8
+#define SENSOR_TICK_MS            100    /* sensor task wake-up granularity */
+#define SENSOR_STALE_FACTOR       3      /* value omitted if older than 3 intervals */
+#define SENSOR_FAILS_UNHEALTHY    3      /* consecutive failures -> unhealthy */
+
+/* Fake sensor (Stage 3b test only; set to 0 for production) */
+#define SENSOR_FAKE_ENABLED       1
+#define SENSOR_FAKE_VALUE         21.4f  /* reported as temp_c */
+#define SENSOR_FAKE_INTERVAL_MS   2000
+#define SENSOR_FAKE_FAIL_EVERY    0      /* >0: every Nth read fails (tests omission) */
+
 /* ===== Tasks: stack sizes (bytes) and priorities (one place) ===========
  * Task           Stack   Prio  Owner
  * mesh_rx        4096    5     mesh_net  (blocks in esp_mesh_recv)
- * main (hello)   4096    1     app_main  (CONFIG_ESP_MAIN_TASK_STACK_SIZE)
+ * main           4096    1     app_main  (init only, then returns)
+ * report         4096    3     main.c    (telemetry every REPORT_INTERVAL_MS)
+ * sensors        4096    2     main.c    (sensor_registry_sample_all)
  * uplink         4096    4     uplink    (root only; cJSON + UDP, non-blocking)
  * nimble_host    ESP-IDF default (CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE)
  *                        runs ble_scanner's GAP callback; never blocks long
@@ -72,6 +88,10 @@
  */
 #define MESH_RX_TASK_STACK        4096
 #define MESH_RX_TASK_PRIO         5
+#define REPORT_TASK_STACK         4096
+#define REPORT_TASK_PRIO          3
+#define SENSOR_TASK_STACK         4096
+#define SENSOR_TASK_PRIO          2
 #define UPLINK_TASK_STACK         4096
 #define UPLINK_TASK_PRIO          4
 
