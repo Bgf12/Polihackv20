@@ -1,0 +1,244 @@
+#include "mesh_net.h"
+#include "config.h"
+
+#include <string.h>
+#include <stdio.h>
+#include "esp_log.h"
+#include "esp_wifi.h"
+#include "esp_mesh.h"
+#include "esp_netif.h"
+#include "esp_event.h"
+#include "esp_mac.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+static const char *TAG = "mesh_net";
+static const uint8_t s_mesh_id[6] = MESH_ID_BYTES;
+
+static mesh_net_callbacks_t s_cb;
+static esp_netif_t *s_netif_sta;
+static char s_node_id[NODE_ID_LEN];
+static uint8_t s_self_mac[6];
+static uint8_t s_rx_buf[MESH_RX_BUF_SIZE];
+
+static volatile bool s_started, s_connected, s_is_root, s_has_ip;
+static volatile int s_layer = -1;
+static volatile uint32_t s_send_ok, s_send_fail;
+
+static void update_root_state(void)
+{
+    bool now = s_started && esp_mesh_is_root();
+    if (now == s_is_root) {
+        return;
+    }
+    s_is_root = now;
+    ESP_LOGI(TAG, "%s", now ? "became ROOT" : "no longer root");
+    if (!now && s_has_ip) {
+        s_has_ip = false;
+        if (s_cb.on_root_ip) s_cb.on_root_ip(false);
+    }
+    if (s_cb.on_root_changed) s_cb.on_root_changed(now);
+}
+
+static void mesh_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    switch (id) {
+    case MESH_EVENT_STARTED:
+        s_started = true;
+        ESP_LOGI(TAG, "mesh started, id " MACSTR, MAC2STR(s_mesh_id));
+        break;
+    case MESH_EVENT_STOPPED:
+        s_started = false;
+        s_connected = false;
+        update_root_state();
+        break;
+    case MESH_EVENT_PARENT_CONNECTED: {
+        s_connected = true;
+        s_layer = esp_mesh_get_layer();
+        mesh_addr_t parent;
+        esp_mesh_get_parent_bssid(&parent);
+        ESP_LOGI(TAG, "parent connected " MACSTR ", layer %d%s",
+                 MAC2STR(parent.addr), s_layer, esp_mesh_is_root() ? " (root)" : "");
+        if (esp_mesh_is_root()) {
+            /* root needs DHCP on the router link */
+            esp_netif_dhcpc_stop(s_netif_sta);
+            esp_netif_dhcpc_start(s_netif_sta);
+        }
+        update_root_state();
+        break;
+    }
+    case MESH_EVENT_PARENT_DISCONNECTED:
+        s_connected = false;
+        ESP_LOGW(TAG, "parent disconnected");
+        if (s_is_root) {
+            esp_mesh_post_toDS_state(false);
+        }
+        update_root_state();
+        break;
+    case MESH_EVENT_LAYER_CHANGE:
+        s_layer = ((mesh_event_layer_change_t *)data)->new_layer;
+        ESP_LOGI(TAG, "layer -> %d", s_layer);
+        update_root_state();
+        break;
+    case MESH_EVENT_ROOT_ADDRESS:
+        ESP_LOGI(TAG, "root address " MACSTR, MAC2STR(((mesh_event_root_address_t *)data)->addr));
+        break;
+    case MESH_EVENT_CHILD_CONNECTED:
+        ESP_LOGI(TAG, "child connected " MACSTR, MAC2STR(((mesh_event_child_connected_t *)data)->mac));
+        break;
+    case MESH_EVENT_CHILD_DISCONNECTED:
+        ESP_LOGI(TAG, "child disconnected " MACSTR, MAC2STR(((mesh_event_child_disconnected_t *)data)->mac));
+        break;
+    case MESH_EVENT_TODS_STATE:
+        ESP_LOGI(TAG, "toDS state %d", *(mesh_event_toDS_state_t *)data);
+        break;
+    case MESH_EVENT_NO_PARENT_FOUND:
+        ESP_LOGW(TAG, "no parent found (check router SSID/password/channel)");
+        break;
+    default:
+        ESP_LOGD(TAG, "mesh event %ld", (long)id);
+        break;
+    }
+}
+
+static void ip_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (id == IP_EVENT_STA_GOT_IP) {
+        ip_event_got_ip_t *ev = data;
+        ESP_LOGI(TAG, "root got IP " IPSTR, IP2STR(&ev->ip_info.ip));
+        s_has_ip = true;
+        esp_mesh_post_toDS_state(true);
+        if (s_cb.on_root_ip) s_cb.on_root_ip(true);
+    } else if (id == IP_EVENT_STA_LOST_IP) {
+        ESP_LOGW(TAG, "root lost IP");
+        s_has_ip = false;
+        esp_mesh_post_toDS_state(false);
+        if (s_cb.on_root_ip) s_cb.on_root_ip(false);
+    }
+}
+
+static void mesh_rx_task(void *arg)
+{
+    mesh_addr_t from;
+    mesh_data_t data;
+    int flag;
+    for (;;) {
+        data.data = s_rx_buf;
+        data.size = sizeof(s_rx_buf);
+        flag = 0;
+        esp_err_t err = esp_mesh_recv(&from, &data, portMAX_DELAY, &flag, NULL, 0);
+        if (err != ESP_OK) {
+            ESP_LOGD(TAG, "recv: %s", esp_err_to_name(err));
+            vTaskDelay(pdMS_TO_TICKS(100));
+            continue;
+        }
+        if (s_is_root && s_cb.on_root_rx) {
+            s_cb.on_root_rx(from.addr, data.data, data.size);
+        }
+    }
+}
+
+esp_err_t mesh_net_init(const mesh_net_callbacks_t *cb)
+{
+    if (cb) s_cb = *cb;
+
+    ESP_ERROR_CHECK(esp_efuse_mac_get_default(s_self_mac));
+    snprintf(s_node_id, sizeof(s_node_id), NODE_ID_PREFIX "%02X%02X%02X",
+             s_self_mac[3], s_self_mac[4], s_self_mac[5]);
+
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    ESP_ERROR_CHECK(esp_netif_create_default_wifi_mesh_netifs(&s_netif_sta, NULL));
+
+    wifi_init_config_t wcfg = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&wcfg));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, ip_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_LOST_IP, ip_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+    ESP_ERROR_CHECK(esp_wifi_start());
+
+    ESP_ERROR_CHECK(esp_mesh_init());
+    ESP_ERROR_CHECK(esp_event_handler_register(MESH_EVENT, ESP_EVENT_ANY_ID, mesh_event_handler, NULL));
+    ESP_ERROR_CHECK(esp_mesh_set_topology(MESH_TOPO_TREE));
+    ESP_ERROR_CHECK(esp_mesh_set_max_layer(MESH_MAX_LAYER));
+    ESP_ERROR_CHECK(esp_mesh_set_vote_percentage(MESH_VOTE_PERCENTAGE));
+    ESP_ERROR_CHECK(esp_mesh_set_xon_qsize(MESH_XON_QSIZE));
+    ESP_ERROR_CHECK(esp_mesh_set_ap_assoc_expire(MESH_AP_ASSOC_EXPIRE_S));
+    ESP_ERROR_CHECK(esp_mesh_send_block_time(MESH_SEND_BLOCK_MS));
+    ESP_ERROR_CHECK(esp_mesh_disable_ps());
+
+    mesh_cfg_t cfg = MESH_INIT_CONFIG_DEFAULT();
+    memcpy(cfg.mesh_id.addr, s_mesh_id, sizeof(s_mesh_id));
+    cfg.channel = MESH_CHANNEL;
+    cfg.router.ssid_len = strlen(MESH_ROUTER_SSID);
+    memcpy(cfg.router.ssid, MESH_ROUTER_SSID, cfg.router.ssid_len);
+    memcpy(cfg.router.password, MESH_ROUTER_PASSWORD, strlen(MESH_ROUTER_PASSWORD));
+    ESP_ERROR_CHECK(esp_mesh_set_ap_authmode(MESH_AP_AUTHMODE));
+    cfg.mesh_ap.max_connection = MESH_AP_MAX_CONNECTIONS;
+    cfg.mesh_ap.nonmesh_max_connection = MESH_NONMESH_MAX_CONN;
+    memcpy(cfg.mesh_ap.password, MESH_AP_PASSWORD, strlen(MESH_AP_PASSWORD));
+    ESP_ERROR_CHECK(esp_mesh_set_config(&cfg));
+
+    BaseType_t ok = xTaskCreate(mesh_rx_task, "mesh_rx", MESH_RX_TASK_STACK, NULL,
+                                MESH_RX_TASK_PRIO, NULL);
+    ESP_ERROR_CHECK(ok == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+
+    ESP_LOGI(TAG, "init done, %s, router \"%s\" ch %d", s_node_id, MESH_ROUTER_SSID, MESH_CHANNEL);
+    return ESP_OK;
+}
+
+esp_err_t mesh_net_start(void)
+{
+    ESP_ERROR_CHECK(esp_mesh_start());
+    return ESP_OK;
+}
+
+esp_err_t mesh_net_send_to_root(const uint8_t *data, size_t len)
+{
+    if (s_is_root) {
+        /* the root's own message takes the same path as forwarded ones */
+        if (s_cb.on_root_rx) s_cb.on_root_rx(s_self_mac, data, len);
+        s_send_ok++;
+        return ESP_OK;
+    }
+    if (!s_connected) {
+        s_send_fail++;
+        ESP_LOGD(TAG, "send skipped: no parent");
+        return ESP_ERR_INVALID_STATE;
+    }
+    mesh_data_t md = {
+        .data  = (uint8_t *)data,
+        .size  = len,
+        .proto = MESH_PROTO_BIN,
+        .tos   = MESH_TOS_P2P,   /* required toward root; blocks <= MESH_SEND_BLOCK_MS */
+    };
+    esp_err_t err = esp_mesh_send(NULL, &md, MESH_DATA_P2P, NULL, 0);
+    if (err != ESP_OK) {
+        s_send_fail++;
+        ESP_LOGD(TAG, "send failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    s_send_ok++;
+    return ESP_OK;
+}
+
+bool mesh_net_is_root(void) { return s_is_root; }
+
+const char *mesh_net_node_id(void) { return s_node_id; }
+
+void mesh_net_get_status(mesh_net_status_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->started   = s_started;
+    out->connected = s_connected;
+    out->is_root   = s_is_root;
+    out->has_ip    = s_has_ip;
+    out->layer     = s_layer;
+    out->send_ok   = s_send_ok;
+    out->send_fail = s_send_fail;
+    if (s_connected) {
+        wifi_ap_record_t ap;
+        if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) out->parent_rssi = ap.rssi;
+        out->routing_table_size = esp_mesh_get_routing_table_size();
+    }
+}
