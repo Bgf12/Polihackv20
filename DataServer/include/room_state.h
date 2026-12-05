@@ -54,7 +54,8 @@ typedef struct {
     bool     in_use;
     uint32_t room_id;
     char     name[ROOM_NAME_MAX + 1];
-    uint16_t people_count;
+    uint16_t people_count;                /* camera count; BLE count if the node has no camera */
+    bool     people_counted;              /* node has sent people_count (camera): ble_count no longer used */
     char     hazard[ROOM_HAZARD_MAX + 1]; /* upper-case, "NONE" when clear */
     bool     online;                      /* as reported by the node */
     bool     stale;                       /* computed by room_state_tick() */
@@ -131,10 +132,11 @@ typedef struct {
 typedef struct {
     uint32_t room_id;
     char     node_id[ROOM_NODE_ID_MAX + 1]; /* "" if the node sent a numeric id */
-    bool     has_name, has_people, has_hazard, has_online, has_temp, has_floor;
+    bool     has_name, has_people, has_ble, has_hazard, has_online, has_temp, has_floor;
     int8_t   floor;                       /* optional initial floor from the node */
     char     name[ROOM_NAME_MAX + 1];
-    uint16_t people_count;                /* people_count, or ble_count */
+    uint16_t people_count;                /* people_count / people (camera count) */
+    uint16_t ble_count;                   /* BLE devices seen: fallback occupancy */
     char     hazard[ROOM_HAZARD_MAX + 1];
     bool     online;
     float    temp_c;

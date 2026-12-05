@@ -192,8 +192,13 @@ room_upd_result_t room_state_apply(const room_update_t *u, uint32_t source_ip, u
         r->temp_c   = u->temp_c;
         r->has_temp = true;
     }
+    /* people_count (camera) is the reference. ble_count is only used for
+     * nodes that have never sent people_count, e.g. nodes without a camera. */
     if (u->has_people) {
-        r->people_count = u->people_count;
+        r->people_count   = u->people_count;
+        r->people_counted = true;
+    } else if (u->has_ble && !r->people_counted) {
+        r->people_count = u->ble_count;
     }
     if (u->has_hazard) {
         normalise_hazard(u->hazard, r->hazard, sizeof r->hazard);
@@ -381,8 +386,13 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
                 int64_t pc = v.num;
                 if (pc < 0) pc = 0;
                 if (pc > 65535) pc = 65535;
-                u.people_count = (uint16_t)pc;
-                u.has_people   = true;
+                if (key[0] == 'b') {          /* ble_count */
+                    u.ble_count = (uint16_t)pc;
+                    u.has_ble   = true;
+                } else {                      /* people_count / people (camera) */
+                    u.people_count = (uint16_t)pc;
+                    u.has_people   = true;
+                }
             }
         } else if (strcmp(key, "hazard") == 0) {
             if (v.type == JM_STRING) {

@@ -70,7 +70,8 @@ counts as `online:true`.
 |-----|------------------------|
 | `v` | schema version; ignored, so later versions with extra keys still parse |
 | `id` | node id string, kept as `node_id` and mapped to a numeric `room_id` (below) |
-| `ble_count` | stored as `people_count` (BLE devices seen = occupancy estimate) |
+| `people_count` | people counted by the node's camera: **the reference for `people_count` in the API** |
+| `ble_count` | BLE devices seen; used as `people_count` only for nodes that have never sent `people_count` (no camera). Once a node has sent `people_count`, its `ble_count` no longer changes the count |
 | `sensors.temp_c` | stored as `temp_c` (−100 to 200 °C; out-of-range values are ignored); other sensors are ignored |
 | `floor` (optional) | initial floor number; used only until the app assigns the node a floor |
 
@@ -270,6 +271,7 @@ with live room markers. You can:
 
 * Drag a marker to move a room, or click a room card and then click the map to
   place it. This also moves the room to the floor being shown.
+* **✎** on a room card renames the room (`POST /api/room/location` with `room_name`). The new name is saved to flash and later names in ESP telemetry are ignored.
 * **Save layout** sends all your moves in one `POST /api/rooms/locations`.
 * **Upload SVG** sends a file to `POST /api/map?floor=N` for the floor shown.
 * **Placeholder map** reverts that floor to its placeholder plan.
