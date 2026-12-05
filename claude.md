@@ -372,6 +372,10 @@ Mapping from contract A (done only in the uplink component):
 - No sensor in this phase: ship with an empty sensor registry; the fake sensor
   in Stage 3b only proves the mechanism and is removed or disabled by a
   config switch afterwards
+- Stage 3c first sensor: DHT11 on XIAO D10 (GPIO9), keys temp_c and hum_pct,
+  2 s interval, read via RMT RX (no busy-wait, interrupts stay on). The fake
+  sensor is disabled (it also reports temp_c). GPIO9 is the Sense SD-slot MOSI:
+  the SD slot stays unused
 - Defaults accepted unless I say otherwise: report interval 3 s, BLE TTL
   20 s, RSSI cutoff -72 dBm, device table 256 entries, scan 50 ms window on
   100 ms interval, vision 8 FPS, 8 tracks, min confidence 0.5, 30-frame

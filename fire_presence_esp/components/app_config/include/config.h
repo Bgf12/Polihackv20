@@ -116,11 +116,30 @@
 #define SENSOR_STALE_FACTOR       3      /* value omitted if older than 3 intervals */
 #define SENSOR_FAILS_UNHEALTHY    3      /* consecutive failures -> unhealthy */
 
-/* Fake sensor (Stage 3b test only; set to 0 for production) */
-#define SENSOR_FAKE_ENABLED       1
+/* Fake sensor (Stage 3b test only; set to 0 for production).
+ * Must stay off while DHT11 is on: both report temp_c. */
+#define SENSOR_FAKE_ENABLED       0
 #define SENSOR_FAKE_VALUE         21.4f  /* reported as temp_c */
 #define SENSOR_FAKE_INTERVAL_MS   2000
 #define SENSOR_FAKE_FAIL_EVERY    0      /* >0: every Nth read fails (tests omission) */
+
+/* DHT11 temperature + humidity (Stage 3c): temp_c, hum_pct.
+ * XIAO pin D10 = GPIO9 (also the SD-slot MOSI on the Sense board: leave the
+ * SD slot empty). Needs a 4.7-10 kOhm pull-up to 3V3 (most modules have one).
+ * Nodes without a DHT11 just mark it unhealthy and omit the keys (R8). */
+#define SENSOR_DHT11_ENABLED      1
+#define SENSOR_DHT11_GPIO         9      /* XIAO D10 */
+#define SENSOR_DHT11_INTERVAL_MS  2000   /* DHT11 allows at most 1 read/s */
+#define SENSOR_DHT11_POWERUP_MS   1500   /* no reads before this uptime */
+#define SENSOR_DHT11_START_LOW_MS 20     /* start pulse, datasheet >= 18 ms */
+#define SENSOR_DHT11_TIMEOUT_MS   20     /* a frame takes ~5 ms */
+#define SENSOR_DHT11_IDLE_US      200    /* level held this long = end of frame */
+#define SENSOR_DHT11_GLITCH_NS    1000   /* RMT input filter (max ~3000 ns) */
+#define SENSOR_DHT11_BIT_MIN_US   10     /* data high pulse: 26-28 us = 0 ... */
+#define SENSOR_DHT11_BIT_MAX_US   100    /* ... 70 us = 1 */
+#define SENSOR_DHT11_ONE_THRESH_US 48
+#define SENSOR_DHT11_TEMP_MIN_C   (-20.0f)  /* plausibility window */
+#define SENSOR_DHT11_TEMP_MAX_C   60.0f
 
 /* ===== Serial JSON telemetry + diagnostics =========================== */
 #define SERIAL_JSON_PERIOD_MS     1000
@@ -169,4 +188,13 @@ _Static_assert(UPLINK_DGRAM_TARGET + 2 < 1400, "datagram must stay under 1400 by
 _Static_assert(VISION_TARGET_FPS >= 1 && VISION_TARGET_FPS <= 15, "vision FPS 1..15");
 _Static_assert(LINE_Y_PX - LINE_HYSTERESIS_PX > 0 && LINE_Y_PX + LINE_HYSTERESIS_PX < VISION_IMG_H,
                "line band must lie inside the frame");
+_Static_assert(!(SENSOR_FAKE_ENABLED && SENSOR_DHT11_ENABLED), "fake and DHT11 sensors both report temp_c");
+_Static_assert(SENSOR_DHT11_GPIO != CAM_PIN_XCLK && SENSOR_DHT11_GPIO != CAM_PIN_SIOD &&
+               SENSOR_DHT11_GPIO != CAM_PIN_SIOC && SENSOR_DHT11_GPIO != CAM_PIN_Y9 &&
+               SENSOR_DHT11_GPIO != CAM_PIN_Y8 && SENSOR_DHT11_GPIO != CAM_PIN_Y7 &&
+               SENSOR_DHT11_GPIO != CAM_PIN_Y6 && SENSOR_DHT11_GPIO != CAM_PIN_Y5 &&
+               SENSOR_DHT11_GPIO != CAM_PIN_Y4 && SENSOR_DHT11_GPIO != CAM_PIN_Y3 &&
+               SENSOR_DHT11_GPIO != CAM_PIN_Y2 && SENSOR_DHT11_GPIO != CAM_PIN_VSYNC &&
+               SENSOR_DHT11_GPIO != CAM_PIN_HREF && SENSOR_DHT11_GPIO != CAM_PIN_PCLK,
+               "DHT11 pin collides with a camera pin");
 _Static_assert(MESH_CHANNEL >= 0 && MESH_CHANNEL <= 13, "channel 0 (auto) or 1..13");
