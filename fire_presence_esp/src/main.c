@@ -10,6 +10,7 @@
 #include "telemetry.h"
 #include "uplink.h"
 #include "capture_http.h"
+#include "capture_relay.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_heap_caps.h"
@@ -26,8 +27,18 @@ static TaskHandle_t s_report_task, s_sensor_task, s_serial_task;
 
 static void on_root_rx(const uint8_t mac[6], const uint8_t *data, size_t len)
 {
+    if (capture_relay_is_msg(data, len)) {   /* R20 picture chunk, not a report */
+        capture_relay_on_root_rx(mac, data, len);
+        return;
+    }
     ESP_LOGD(TAG, "ROOT RX %02x:%02x:%02x: %.*s", mac[3], mac[4], mac[5], (int)len, (const char *)data);
     uplink_submit(data, len);
+}
+
+/* non-root: messages from the root (today only R20 picture requests) */
+static void on_node_rx(const uint8_t mac[6], const uint8_t *data, size_t len)
+{
+    capture_relay_on_node_rx(mac, data, len);
 }
 
 static void on_root_changed(bool is_root)
@@ -167,6 +178,7 @@ void app_main(void)
         .on_root_rx = on_root_rx,
         .on_root_changed = on_root_changed,
         .on_root_ip = on_root_ip,
+        .on_node_rx = on_node_rx,
     };
     ESP_ERROR_CHECK(uplink_init());
     ESP_ERROR_CHECK(mesh_net_init(&cb));

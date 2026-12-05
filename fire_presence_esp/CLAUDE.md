@@ -14,8 +14,8 @@ BLE devices are nearby, and the room's temperature and humidity, every 3 s.
   picture of the whole room and runs YOLO11n (esp-dl, COCO, INT8) on it.
   The number of "person" detections is the room's `people_count`. The
   picture is released right after inference. The only way a picture
-  leaves the chip: one JPEG per explicit request to `http://<root IP>/capture`
-  (R20).
+  leaves the chip: one JPEG per explicit request to
+  `http://<root IP>/capture?id=<node-id>` (R20), relayed over the mesh.
 - **BLE (personal-device estimate):** a passive NimBLE scan hears every
   advertiser above -72 dBm in the last 20 s. A filter keeps phones,
   watches, laptops and unidentified devices, and drops room fixtures (TVs,
@@ -214,12 +214,22 @@ R19. [built] BLE personal-device filter (user decisions 2026-12-05):
     learned. Accessories (earbuds) and tags are not counted (switches).
     BLE_LEARN_DEMO 1 shortens the times to 20 s / 60 s / 10 min.
 R20. [built] Picture on request (user request 2026-12-05): GET
-    http://<IP>/capture (port 80, CAPTURE_HTTP_*) returns ONE fresh JPEG of
-    the room to the requesting computer: no video, no extra pictures,
-    nothing stored, logged or sent elsewhere; the JPEG is freed after the
-    reply. Only the mesh root has a LAN IP, so only the root answers;
-    the server starts at the root's first IP (from the report task) and
-    keeps running. The vision task takes the picture (it stays the only
+    http://<root IP>/capture?id=<node-id> (port 80, CAPTURE_HTTP_*) returns
+    ONE fresh JPEG from that node's camera to the requesting computer; no
+    id, or the root's own id = the root's camera. No video, no extra
+    pictures, nothing stored, logged or sent elsewhere; every copy is freed
+    after the transfer. Only the root has a LAN IP and runs the server
+    (started at its first IP, from the report task; keeps running).
+    Relay (capture_relay): the root looks the id up in the mesh routing
+    table (404 if absent), sends a REQ; the node creates a short-lived task
+    (4 KB, deleted afterwards) that takes the picture and sends it back in
+    1 KB DATA chunks (12-byte header: magic 0xCA, type, request id, total,
+    offset), or an ERR with its esp_err_t. Binary relay messages start
+    with 0xCA, never '{', so main.c routes them apart from JSON reports.
+    The root reassembles in order into a 160 KB PSRAM buffer; a missing or
+    out-of-order chunk, a foreign or stale request id fail cleanly (503/504,
+    never a broken picture). One relay at a time; timeout 30 s.
+    Mesh receive buffer 1088 B (was 512) to carry a chunk. The vision task takes the picture (it stays the only
     camera user): at once when idle, after the running inference otherwise
     (wait up to CAPTURE_TIMEOUT_MS 15 s, then 503). One request at a time;
     a requester that times out leaves cleanly. Wake-up uses a semaphore,
@@ -308,14 +318,15 @@ Components (each with a .h API, no cross-includes of internals):
 | Component | API | Role |
 |---|---|---|
 | app_config | config.h, secrets.h | all tunables, pins, task table, compile-time checks |
-| mesh_net | init, start, send_to_root, is_root, node_id, get_status | Wi-Fi + mesh, root tracking, callbacks on_root_rx / on_root_changed / on_root_ip; knows nothing about payloads |
+| mesh_net | init, start, send_to_root, send_to_node, find_node, is_root, node_id, get_status | Wi-Fi + mesh, root tracking, callbacks on_root_rx / on_node_rx / on_root_changed / on_root_ip; knows nothing about payloads |
 | ble_scanner | init, start, get_count, get_stats, set_room_empty | NimBLE passive observer; ble_classify.c (R19 rules) and ble_filter.c (table + learning) are pure logic, host-testable |
 | sensor_registry | register, sample_all, get_latest | holds drivers, health, latest values; slow sensors never block get_latest |
 | sensor_drivers | one .c per sensor (sensor_dht11.c, sensor_gas.c, sensor_fake.c) | implement sensor_driver_t |
 | hazard | evaluate(values, n) | R18 rules -> hazard string; pure logic, host-testable, used by telemetry |
 | telemetry | build_report(buf, len) | builds the node report (format above) from mesh_net, ble_scanner, registry, camera_vision |
 | uplink | init, set_active, submit | root only: validate, batch, UDP send, read replies |
-| capture_http | start | R20: esp_http_server, GET /capture -> camera_vision_capture_jpeg |
+| capture_http | start | R20: esp_http_server, GET /capture[?id=] -> local camera or capture_relay |
+| capture_relay | is_msg, fetch, on_root_rx, on_node_rx | R20: picture REQ/DATA/ERR protocol over the mesh, both sides |
 | camera_vision | init, start, get_snapshot, state_name, capture_jpeg | camera + esp-dl YOLO11n (vision_infer.cpp, vision_model.h) |
 | centroid_tracker | init, update, get_counts | pure logic, host-tested; UNUSED since v5, kept for a possible doorway mode |
 | gateway_discovery | init, get_ip, notify_failure | [todo] R9 |
@@ -343,6 +354,7 @@ Rules:
 | sensors | 0 | 2 | sample_all every 100 ms tick |
 | serial_json | 0 | 1 | only task allowed to wait on the USB console |
 | httpd | 0 | 2 | R20 picture server, root only; JPEG encoding runs on the vision task |
+| cap_relay | 0 | 2 | R20, non-root node, exists only while it sends a picture (4 KB) |
 | vision | 1 | 1 | model load, capture, inference; stack 12 KB in PSRAM |
 | dl_mc0 / dl_mc1 | 0 / 1 | = vision (1) | esp-dl dual-core workers |
 | cam_task | 1 | driver | esp32-camera |
@@ -436,7 +448,9 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
   needs warm-up time and its own calibration before SMOKE means smoke
 - No authentication on gateway ingest
 - R20 picture endpoint has no authentication: anyone on the LAN can see
-  the room (privacy). Pictures can be up to one inference time late
+  every room of the mesh (privacy). Pictures can be up to one inference
+  time late; a relayed picture also takes the mesh transfer time (~40-60
+  chunks, more on deep layers) and briefly shares the mesh with reports
 - sdkconfig.defaults vs. a stale generated sdkconfig
 - Thermal: inference loads both cores for seconds every 9 s in a small
   enclosure; the period is configurable
@@ -577,4 +591,5 @@ anything that breaks the frozen report format, then implement."
   and vision stack in PSRAM to free internal RAM. Later: gas sensor on D9
   (potentiometer placeholder) and hazard rules (R18: FIRE, SMOKE, SAFE);
   BLE personal-device filter (R19: rules + camera/stationarity learning);
-  picture on request (R20: GET /capture on the root, one JPEG, no auth)
+  picture on request (R20: GET /capture?id=<node-id> on the root, relayed
+  over the mesh in chunks, one JPEG, no auth)

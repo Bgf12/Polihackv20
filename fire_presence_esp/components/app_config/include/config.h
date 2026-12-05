@@ -26,7 +26,9 @@
 #define MESH_AP_ASSOC_EXPIRE_S    10
 #define MESH_XON_QSIZE            128
 #define MESH_SEND_BLOCK_MS        100   /* max time esp_mesh_send may block (R6) */
-#define MESH_RX_BUF_SIZE          512   /* > contract A max (256) */
+#define MESH_RX_BUF_SIZE          1088  /* > report max (256) and a picture chunk (R20:
+                                           CAPTURE_RELAY_CHUNK + header); <= MESH_MPS */
+#define MESH_FIND_MAX_NODES       64    /* routing-table entries searched for a node ID */
 
 /* ===== Node ID (R3) ==================================================== */
 #define NODE_ID_PREFIX            "node-"
@@ -244,6 +246,14 @@
 #define CAPTURE_HTTP_PATH         "/capture"
 #define CAPTURE_JPEG_QUALITY      80      /* 1..100; VGA at 80 is ~30-60 KB */
 #define CAPTURE_TIMEOUT_MS        15000   /* the picture waits for a running inference */
+/* ?id=<node-id>: the root asks that node over the mesh; the node takes the
+ * picture and sends the JPEG back to the root in chunks, the root sends it
+ * on to the computer. */
+#define CAPTURE_RELAY_CHUNK       1024    /* JPEG bytes per mesh message */
+#define CAPTURE_RELAY_MAX_BYTES   (160 * 1024)  /* largest JPEG relayed (PSRAM buffer on the root) */
+#define CAPTURE_RELAY_TIMEOUT_MS  (CAPTURE_TIMEOUT_MS + 15000)  /* picture + transfer */
+#define CAPTURE_RELAY_SEND_RETRIES 20     /* per chunk, when the mesh queue is full */
+#define CAPTURE_RELAY_RETRY_MS    20
 
 /* ===== Tasks: the ONE place for stack sizes, priorities and cores ======
  * Task           Stack   Prio  Core  Owner
@@ -263,6 +273,8 @@
  * httpd          4096    2     0     capture_http (R20; root only, started at the
  *                                    first root IP; waits for the vision task, which
  *                                    takes and JPEG-encodes the picture)
+ * cap_relay      4096    2     0     capture_relay (R20; non-root node, created per
+ *                                    picture request, deleted when the JPEG is sent)
  * main           4096    1     0     app_main  (init only, then returns)
  * nimble_host    IDF default  0     NimBLE (CONFIG_BT_NIMBLE_PINNED_TO_CORE_0)
  * Wi-Fi, lwIP, esp_timer, event loop: core 0 via sdkconfig.defaults
@@ -287,6 +299,8 @@
 #define SERIAL_JSON_TASK_PRIO     1
 #define CAPTURE_HTTP_TASK_STACK   4096
 #define CAPTURE_HTTP_TASK_PRIO    2   /* below report/uplink/mesh; it only copies bytes */
+#define CAPTURE_RELAY_TASK_STACK  4096
+#define CAPTURE_RELAY_TASK_PRIO   2   /* exists only while a node serves a picture request */
 
 /* ===== Compile-time checks ============================================= */
 _Static_assert(sizeof(MESH_AP_PASSWORD) - 1 >= 8 && sizeof(MESH_AP_PASSWORD) - 1 <= 63,

@@ -105,13 +105,19 @@ Every report, node to root and root to gateway, is the gateway's room object:
 
 ## Picture on request
 
-Open `http://<root IP>/capture` in a browser (or `curl -o room.jpg
-http://<root IP>/capture`) to get one JPEG of the room as it is now. Each
-request takes exactly one new picture; there is no video. If an inference
-is running, the picture is taken right after it (up to a few seconds).
-Only the mesh root has an IP on the LAN, so ask the root; its IP is in the
-router's client list or in the root's log. `503` means the camera is not
-available (the reply says the vision state). There is **no password**:
+Open `http://<root IP>/capture?id=node-11EE94` in a browser (or
+`curl -o room.jpg "http://<root IP>/capture?id=node-11EE94"`) to get one
+JPEG from that node's camera as it is now. Without `id` (or with the root's
+own ID) you get the root's camera. Only the mesh root has an IP on the
+LAN, so always ask the root (its IP is in the router's client list or in
+its log); it fetches the picture from the other node over the mesh, in
+1 KB pieces, and passes it on. Each request takes exactly one new picture;
+there is no video. If an inference is running, the picture is taken right
+after it (up to a few seconds), plus the mesh transfer.
+
+Answers: `400` badly formed id, `404` that node is not in the mesh right
+now, `503` the node's camera is not available or another picture is in
+progress, `504` no complete answer over the mesh in time. There is **no password**:
 anyone on the LAN can look into the room. Set `CAPTURE_HTTP_ENABLED 0` in
 `config.h` to remove the feature completely (it also frees ~8 KB RAM).
 
