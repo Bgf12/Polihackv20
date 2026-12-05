@@ -1,0 +1,193 @@
+/**
+ * @file    room_state.h
+ * @brief   Fixed-size, heap-free table of room occupancy / hazard state.
+ *
+ * Concurrency model: every function here is called only from the main loop
+ * (LwIP runs with NO_SYS=1 and is polled, never from interrupts), so the table
+ * is never accessed concurrently. ROOM_STATE_LOCK()/UNLOCK() hooks are provided
+ * should that ever change (e.g. moving to an RTOS).
+ *
+ * Semantics:
+ *  - A room is created the first time its room_id reports in.
+ *  - Fields missing from an update keep their previous value (delta updates OK).
+ *  - stale  = no update for ROOM_STALE_TIMEOUT_MS, or the node reported online=false.
+ *  - A room is BLOCKED while its hazard != "NONE" (a stale room keeps its last
+ *    known hazard: in an emergency an alarm must not silently disappear just
+ *    because the sensor node burned down).
+ *  - SAFE = no hazard and not stale; UNKNOWN = no hazard but stale.
+ *
+ * Map placement (set by the phone app, never by sensor telemetry):
+ *  - x / y are in the coordinate system of the stored floor-plan SVG (its
+ *    viewBox user units); has_coords=false until the app places the room.
+ *  - A name set by the app (name_locked) wins over room_name in telemetry.
+ *  - The app may place a room before its node has ever reported
+ *    (reported=false): the entry is kept and shows as stale/UNKNOWN until
+ *    the node checks in. App-configured rooms are never evicted.
+ */
+#ifndef ROOM_STATE_H
+#define ROOM_STATE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "app_config.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#ifndef ROOM_STATE_LOCK
+#define ROOM_STATE_LOCK()   do { } while (0)
+#define ROOM_STATE_UNLOCK() do { } while (0)
+#endif
+
+typedef struct {
+    bool     in_use;
+    uint32_t room_id;
+    char     name[ROOM_NAME_MAX + 1];
+    uint16_t people_count;
+    char     hazard[ROOM_HAZARD_MAX + 1]; /* upper-case, "NONE" when clear */
+    bool     online;                      /* as reported by the node */
+    bool     stale;                       /* computed by room_state_tick() */
+    uint32_t first_seen_ms;
+    uint32_t last_seen_ms;
+    uint32_t hazard_since_ms;
+    uint32_t update_count;
+    uint32_t source_ip;                   /* network byte order, 0 = unknown */
+    /* --- map layout (owned by the phone app) --- */
+    float    x, y;                        /* SVG viewBox units */
+    bool     has_coords;
+    bool     name_locked;                 /* name set by the app */
+    bool     reported;                    /* node has sent telemetry at least once */
+} room_t;
+
+/** Placement update from the app (POST /api/room/location). */
+typedef struct {
+    uint32_t room_id;
+    bool     has_name;
+    char     name[ROOM_NAME_MAX + 1];
+    bool     has_xy;                      /* set x/y (and has_coords=true) */
+    bool     clear_xy;                    /* remove from the map */
+    float    x, y;
+} room_location_t;
+
+/** Record persisted to flash for each app-configured room. */
+typedef struct {
+    uint32_t room_id;
+    float    x, y;
+    uint8_t  flags;                       /* ROOM_LAYOUT_F_* */
+    char     name[ROOM_NAME_MAX + 1];     /* 33 bytes */
+    uint8_t  reserved[2];
+} room_layout_rec_t;                      /* 48 bytes */
+
+#define ROOM_LAYOUT_F_COORDS 0x01u
+#define ROOM_LAYOUT_F_NAME   0x02u
+
+typedef struct {
+    uint32_t rooms;
+    uint32_t total_people;       /* people in rooms that are not stale */
+    uint32_t unaccounted_people; /* last-known people in stale rooms */
+    uint32_t active_alerts;      /* rooms with hazard != NONE */
+    uint32_t safe_rooms;
+    uint32_t blocked_rooms;
+    uint32_t stale_rooms;
+} building_totals_t;
+
+/** Partial update as decoded from one JSON object. */
+typedef struct {
+    uint32_t room_id;
+    bool     has_name, has_people, has_hazard, has_online;
+    char     name[ROOM_NAME_MAX + 1];
+    uint16_t people_count;
+    char     hazard[ROOM_HAZARD_MAX + 1];
+    bool     online;
+} room_update_t;
+
+typedef enum {
+    ROOM_UPD_OK = 0,
+    ROOM_UPD_TABLE_FULL,
+    ROOM_UPD_INVALID,
+} room_upd_result_t;
+
+/** Result of a location (placement) request. */
+typedef struct {
+    int         updated;      /* rooms changed */
+    int         rejected;     /* objects skipped */
+    bool        table_full;   /* at least one rejection was "table full" */
+    uint32_t    last_room_id; /* id of the last room updated */
+    const char *err;          /* last error (static string) or NULL */
+} room_loc_result_t;
+
+void              room_state_init(void);
+
+/** Apply one update; now_ms = HAL_GetTick(). */
+room_upd_result_t room_state_apply(const room_update_t *u, uint32_t source_ip, uint32_t now_ms);
+
+/**
+ * Parse a JSON payload (single object, array of objects or {"rooms":[...]})
+ * and apply every room update in it.
+ * @param accepted  number of rooms applied
+ * @param err       short static error string on failure (may be NULL)
+ * @return number of rooms accepted (>=0), or -1 if nothing valid was found.
+ */
+int  room_state_ingest_json(const char *json, size_t len, uint32_t source_ip,
+                            uint32_t now_ms, const char **err);
+
+/** Apply one placement from the app (creates the room if needed). */
+room_upd_result_t room_state_set_location(const room_location_t *loc, uint32_t now_ms);
+
+/**
+ * Parse placement JSON from the app and apply it. Accepts one object, an array
+ * or {"rooms":[...]}; each object: room_id, x, y, optional room_name.
+ * "x":null / "y":null (or "has_coords":false) removes the room from the map.
+ * @param default_id  used when an object has no room_id (PUT /api/rooms/{id}/location);
+ *                    0 = room_id required.
+ */
+void room_state_location_json(const char *json, size_t len, uint32_t default_id,
+                              uint32_t now_ms, room_loc_result_t *res);
+
+/** Serialize one room as a JSON object. @return length, or -1 (unknown / too small). */
+int  room_state_room_json(uint32_t room_id, char *buf, size_t cap, uint32_t now_ms);
+
+/** Incremented whenever app-owned layout data (coords, locked names) changes. */
+uint32_t room_state_layout_counter(void);
+
+/** Copy every app-configured room into out[]; returns the number written. */
+size_t room_state_export_layout(room_layout_rec_t *out, size_t max);
+
+/** Re-create app-configured rooms at boot (as not-yet-reported). */
+void   room_state_import_layout(const room_layout_rec_t *in, size_t n, uint32_t now_ms);
+
+/** Recompute stale flags; logs transitions. Call periodically (e.g. 4 Hz). */
+void room_state_tick(uint32_t now_ms);
+
+/** Remove a room (returns false if unknown). */
+bool room_state_remove(uint32_t room_id);
+
+/** Building-wide aggregate. */
+void room_state_totals(uint32_t now_ms, building_totals_t *out);
+
+/** "NORMAL" | "DEGRADED" (some rooms stale) | "EMERGENCY" (any hazard). */
+const char *room_state_building_status(const building_totals_t *t);
+
+/** Incremented on every visible change (new data, stale transition, ...). */
+uint32_t room_state_change_counter(void);
+
+/**
+ * Serialize the full snapshot as JSON into buf using snprintf only.
+ * @param extra_fields  pre-formatted `"key":value,` pairs inserted at the top
+ *                      level (e.g. map info), or NULL.
+ * @return length written (excluding NUL), or -1 if buf was too small.
+ */
+int room_state_to_json(char *buf, size_t cap, uint32_t now_ms, uint32_t uptime_ms,
+                       const char *extra_fields);
+
+/** Read-only access for debug printing. */
+const room_t *room_state_get_table(size_t *count);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ROOM_STATE_H */

@@ -1,0 +1,144 @@
+/**
+ * @file    app_config.h
+ * @brief   Compile-time configuration for the room-occupancy / disaster gateway.
+ *
+ * Everything a deployment is likely to tweak lives here. All values can also be
+ * overridden from platformio.ini, e.g.  build_flags = -DROOM_STALE_TIMEOUT_MS=20000
+ */
+#ifndef APP_CONFIG_H
+#define APP_CONFIG_H
+
+/* ------------------------------------------------------------------------- */
+/* Identity                                                                  */
+/* ------------------------------------------------------------------------- */
+#ifndef GATEWAY_HOSTNAME
+#define GATEWAY_HOSTNAME          "roomgw"     /* DHCP hostname + mDNS name -> roomgw.local */
+#endif
+#ifndef GATEWAY_FW_VERSION
+#define GATEWAY_FW_VERSION        "1.0.0"
+#endif
+
+/* ------------------------------------------------------------------------- */
+/* Network addressing                                                        */
+/* ------------------------------------------------------------------------- */
+#ifndef NET_USE_DHCP
+#define NET_USE_DHCP              1            /* 0 = always use the static IP below */
+#endif
+#ifndef NET_DHCP_TIMEOUT_MS
+#define NET_DHCP_TIMEOUT_MS       10000u       /* fall back to static IP after this */
+#endif
+
+/* Fallback / static IPv4 configuration (a.b.c.d written as 4 bytes) */
+#ifndef NET_STATIC_IP
+#define NET_STATIC_IP             192, 168, 1, 200
+#endif
+#ifndef NET_STATIC_NETMASK
+#define NET_STATIC_NETMASK        255, 255, 255, 0
+#endif
+#ifndef NET_STATIC_GATEWAY
+#define NET_STATIC_GATEWAY        192, 168, 1, 1
+#endif
+
+/* ------------------------------------------------------------------------- */
+/* Service ports                                                             */
+/* ------------------------------------------------------------------------- */
+#ifndef HTTP_PORT
+#define HTTP_PORT                 80           /* phone app REST/SSE + ESP HTTP POST */
+#endif
+#ifndef UDP_INGEST_PORT
+#define UDP_INGEST_PORT           5005         /* ESP mesh JSON datagrams */
+#endif
+#ifndef UDP_INGEST_SEND_ACK
+#define UDP_INGEST_SEND_ACK       1            /* reply {"ok":true,...} to the sender */
+#endif
+#ifndef UDP_DISCOVERY_PORT
+#define UDP_DISCOVERY_PORT        5006         /* broadcast beacon + "DISCOVER" replies */
+#endif
+#ifndef DISCOVERY_BEACON_MS
+#define DISCOVERY_BEACON_MS       2000u        /* 0 disables the periodic broadcast */
+#endif
+#ifndef ENABLE_MDNS
+#define ENABLE_MDNS               1            /* advertise roomgw.local + _http._tcp */
+#endif
+
+/* ------------------------------------------------------------------------- */
+/* Room table                                                                */
+/* ------------------------------------------------------------------------- */
+#ifndef ROOM_MAX_ROOMS
+#define ROOM_MAX_ROOMS            32
+#endif
+#ifndef ROOM_NAME_MAX
+#define ROOM_NAME_MAX             32           /* bytes, excluding NUL */
+#endif
+#ifndef ROOM_HAZARD_MAX
+#define ROOM_HAZARD_MAX           15           /* bytes, excluding NUL */
+#endif
+#ifndef ROOM_STALE_TIMEOUT_MS
+#define ROOM_STALE_TIMEOUT_MS     15000u       /* no update for this long -> stale */
+#endif
+
+/* ------------------------------------------------------------------------- */
+/* HTTP server                                                               */
+/* ------------------------------------------------------------------------- */
+#ifndef HTTP_MAX_CONNS
+#define HTTP_MAX_CONNS            6            /* simultaneous TCP clients (incl. SSE) */
+#endif
+#ifndef HTTP_MAX_SSE_CLIENTS
+#define HTTP_MAX_SSE_CLIENTS      4
+#endif
+#ifndef HTTP_RX_BUF_SIZE
+#define HTTP_RX_BUF_SIZE          6144         /* max request (headers + body); /api/map streams past this */
+#endif
+#ifndef HTTP_TX_BUF_SIZE
+#define HTTP_TX_BUF_SIZE          14336        /* max buffered response; map + page are streamed */
+#endif
+#ifndef HTTP_IDLE_TIMEOUT_MS
+#define HTTP_IDLE_TIMEOUT_MS      15000u       /* close idle keep-alive connections */
+#endif
+#ifndef SSE_PUSH_INTERVAL_MS
+#define SSE_PUSH_INTERVAL_MS      1000u        /* periodic push even without changes */
+#endif
+#ifndef SSE_MIN_GAP_MS
+#define SSE_MIN_GAP_MS            150u         /* rate-limit change-triggered pushes */
+#endif
+
+/* ------------------------------------------------------------------------- */
+/* Floor-plan map (SVG) + node coordinates                                   */
+/* ------------------------------------------------------------------------- */
+#ifndef MAP_SVG_MAX_BYTES
+#define MAP_SVG_MAX_BYTES         (48u * 1024u) /* max uploaded SVG size; 2 RAM copies in AXI SRAM */
+#endif
+#ifndef MAP_COORD_LIMIT
+#define MAP_COORD_LIMIT           100000.0f    /* |x|,|y| above this are rejected */
+#endif
+
+/* ------------------------------------------------------------------------- */
+/* Flash persistence (SVG + room layout)                                      */
+/* ------------------------------------------------------------------------- */
+#ifndef ENABLE_FLASH_PERSIST
+#define ENABLE_FLASH_PERSIST      1            /* 0 = RAM only, lost on reset */
+#endif
+#ifndef PERSIST_DEBOUNCE_MS
+#define PERSIST_DEBOUNCE_MS       2000u        /* coalesce bursts of edits into one save */
+#endif
+/* Two 128 KB sectors at the top of flash bank 2 (0x081C0000 / 0x081E0000),
+ * written alternately so a power cut during a save never loses the last
+ * good copy. The linker script keeps the firmware out of this area. */
+#ifndef PERSIST_SECTOR_A
+#define PERSIST_SECTOR_A          6
+#endif
+#ifndef PERSIST_SECTOR_B
+#define PERSIST_SECTOR_B          7
+#endif
+
+/* ------------------------------------------------------------------------- */
+/* Debug                                                                     */
+/* ------------------------------------------------------------------------- */
+#ifndef DEBUG_UART_BAUD
+#define DEBUG_UART_BAUD           115200u
+#endif
+#ifndef STATUS_PRINT_INTERVAL_MS
+#define STATUS_PRINT_INTERVAL_MS  10000u       /* periodic one-line status on UART */
+#endif
+
+#endif /* APP_CONFIG_H */
