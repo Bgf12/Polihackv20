@@ -321,9 +321,12 @@ esp_err_t uplink_submit(const uint8_t *data, size_t len)
     memcpy(m.data, data, len);
     m.data[len] = '\0';
     if (xQueueSend(s_q, &m, 0) != pdTRUE) {
+        /* latest data wins: drop the OLDEST waiting report, keep the new one */
+        uplink_msg_t old;
+        xQueueReceive(s_q, &old, 0);
         s_dropped++;
-        ESP_LOGD(TAG, "queue full, report dropped");
-        return ESP_ERR_TIMEOUT;
+        ESP_LOGD(TAG, "queue full, oldest report dropped");
+        if (xQueueSend(s_q, &m, 0) != pdTRUE) return ESP_ERR_TIMEOUT;
     }
     return ESP_OK;
 }

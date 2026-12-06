@@ -131,6 +131,16 @@ R5. [done] Uplink (root only, own task): validates each report, batches
     is swappable behind the uplink API.
 R6. [done] Failed sends (no parent, no route, queue full, sendto error) are
     normal: logged at low severity, never crash or block.
+    Latest data wins, no backlog (user 2026-12-06, after
+    ESP_ERR_MESH_NO_MEMORY on a stalled node): mesh queue MESH_XON_QSIZE
+    16 (ESP-MESH minimum; was 128, which let pending packets use up the
+    internal heap). Before each send to the root, if more than
+    MESH_UPSTREAM_STALE_MAX (4) packets still wait for the parent, they are
+    flushed (esp_mesh_flush_upstream_packets: own and forwarded, all older
+    than the new one); on ESP_ERR_MESH_NO_MEMORY / QUEUE_FULL the queue is
+    flushed and the new packet sent once more. Root uplink queue full ->
+    the OLDEST report is dropped. Reports must stay MESH_TOS_P2P (ESP-MESH
+    requires it toward the root), so hop retransmission stays.
 R7. [done] Sensors: one interface (name, init, read -> named values, own
     sample interval), enabled per sensor in config.h. Reads run on their own
     task. Current set: DHT11 (temp_c, hum_pct), gas (gas_mv: averaged,
@@ -224,7 +234,8 @@ R20. [built] Picture on request (user request 2026-12-05): GET
     Relay (capture_relay): the root looks the id up in the mesh routing
     table (404 if absent), sends a REQ; the node creates a short-lived task
     (4 KB, deleted afterwards) that takes the picture and sends it back in
-    1 KB DATA chunks (12-byte header: magic 0xCA, type, request id, total,
+    1 KB DATA chunks, paced to at most CAPTURE_RELAY_MAX_PENDING (2) in
+    flight so a picture never fills the mesh queue (12-byte header: magic 0xCA, type, request id, total,
     offset), or an ERR with its esp_err_t. Binary relay messages start
     with 0xCA, never '{', so main.c routes them apart from JSON reports.
     The root reassembles in order into a 160 KB PSRAM buffer; a missing or
@@ -424,6 +435,9 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 - Boot: `watchdog: previous run ended: <reason>` (crash, task watchdog,
   no-data watchdog #n, brownout, ...). Before a no-data restart:
   `watchdog: no data sent for N s (limit L s): root= ip= parent= layer= ...`
+- `mesh_net: dropped N stale upstream packet(s): <why>`: the link to the
+  parent stalled and old data was thrown away (diag line shows
+  `upstream pending=` and `flushed=`)
 - Log lines: `vision: people=N infer=Tms frame#F ok=1` per picture; memory
   budget at boot, after model load and after the first inference;
   `main: internal RAM after mesh + BLE init`; every 30 s heap/PSRAM free

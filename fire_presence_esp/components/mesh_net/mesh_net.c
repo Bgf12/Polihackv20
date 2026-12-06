@@ -24,7 +24,7 @@ static uint8_t s_rx_buf[MESH_RX_BUF_SIZE];
 
 static volatile bool s_started, s_connected, s_is_root, s_has_ip;
 static volatile int s_layer = -1;
-static volatile uint32_t s_send_ok, s_send_fail;
+static volatile uint32_t s_send_ok, s_send_fail, s_flushed;
 
 static void update_root_state(void)
 {
@@ -196,6 +196,26 @@ esp_err_t mesh_net_start(void)
     return ESP_OK;
 }
 
+int mesh_net_upstream_pending(void)
+{
+    mesh_tx_pending_t p;
+    if (s_is_root || esp_mesh_get_tx_pending(&p) != ESP_OK) return 0;
+    return p.to_parent + p.to_parent_p2p;
+}
+
+/* Latest data wins: packets still waiting for the parent are older than
+ * the one being sent. Drop them instead of letting them pile up in the
+ * internal heap (ESP_ERR_MESH_NO_MEMORY). */
+static void flush_upstream(const char *why, int pending)
+{
+    esp_mesh_flush_upstream_packets();
+    uint32_t n = ++s_flushed;
+    if (n == 1 || n % 20 == 0) {   /* rate-limited */
+        ESP_LOGW(TAG, "dropped %d stale upstream packet(s): %s (total flushes %lu)",
+                 pending, why, (unsigned long)n);
+    }
+}
+
 esp_err_t mesh_net_send_to_root(const uint8_t *data, size_t len)
 {
     if (s_is_root) {
@@ -209,6 +229,9 @@ esp_err_t mesh_net_send_to_root(const uint8_t *data, size_t len)
         ESP_LOGD(TAG, "send skipped: no parent");
         return ESP_ERR_INVALID_STATE;
     }
+    int pending = mesh_net_upstream_pending();
+    if (pending > MESH_UPSTREAM_STALE_MAX) flush_upstream("link stalled", pending);
+
     mesh_data_t md = {
         .data  = (uint8_t *)data,
         .size  = len,
@@ -216,6 +239,11 @@ esp_err_t mesh_net_send_to_root(const uint8_t *data, size_t len)
         .tos   = MESH_TOS_P2P,   /* required toward root; blocks <= MESH_SEND_BLOCK_MS */
     };
     esp_err_t err = esp_mesh_send(NULL, &md, MESH_DATA_P2P, NULL, 0);
+    if (err == ESP_ERR_MESH_NO_MEMORY || err == ESP_ERR_MESH_QUEUE_FULL) {
+        /* the old packets are what fills memory: drop them, send the new one */
+        flush_upstream(esp_err_to_name(err), pending);
+        err = esp_mesh_send(NULL, &md, MESH_DATA_P2P, NULL, 0);
+    }
     if (err != ESP_OK) {
         s_send_fail++;
         ESP_LOGD(TAG, "send failed: %s", esp_err_to_name(err));
@@ -279,6 +307,8 @@ void mesh_net_get_status(mesh_net_status_t *out)
     out->layer     = s_layer;
     out->send_ok   = s_send_ok;
     out->send_fail = s_send_fail;
+    out->flushed   = s_flushed;
+    out->upstream_pending = mesh_net_upstream_pending();
     if (s_connected) {
         wifi_ap_record_t ap;
         if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) out->parent_rssi = ap.rssi;

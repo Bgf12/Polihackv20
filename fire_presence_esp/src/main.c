@@ -119,9 +119,11 @@ static void log_diagnostics(void)
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
-    ESP_LOGI(TAG, "diag mesh layer=%d root=%d ip=%d parent_rssi=%d routes=%d send ok=%lu fail=%lu",
+    ESP_LOGI(TAG, "diag mesh layer=%d root=%d ip=%d parent_rssi=%d routes=%d send ok=%lu fail=%lu "
+             "upstream pending=%d flushed=%lu",
              st.layer, st.is_root, st.has_ip, st.parent_rssi, st.routing_table_size,
-             (unsigned long)st.send_ok, (unsigned long)st.send_fail);
+             (unsigned long)st.send_ok, (unsigned long)st.send_fail,
+             st.upstream_pending, (unsigned long)st.flushed);
     ESP_LOGI(TAG, "diag stack free (bytes): report=%u sensors=%u serial_json=%u",
              (unsigned)uxTaskGetStackHighWaterMark(s_report_task),
              (unsigned)uxTaskGetStackHighWaterMark(s_sensor_task),
