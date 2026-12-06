@@ -5,6 +5,7 @@ Simulate ESP-WIFI-MESH room nodes pushing telemetry to the STM32H7 gateway.
   python3 tools/sim_esp_nodes.py 192.168.1.37               # UDP :5005, 4 nodes, schema v1
   python3 tools/sim_esp_nodes.py 192.168.1.37 --http        # POST /api/room instead
   python3 tools/sim_esp_nodes.py 192.168.1.37 --fire node-a1b2c3   # that node adds "hazard":"FIRE"
+  python3 tools/sim_esp_nodes.py 192.168.1.37 --hazard node-a1b2c3=PANIC   # any hazard type, repeatable
   python3 tools/sim_esp_nodes.py 192.168.1.37 --legacy      # old room_id/people_count format
   python3 tools/sim_esp_nodes.py 192.168.1.37 --floors      # nodes also announce "floor" (0, 0, 1, -1)
 
@@ -47,6 +48,8 @@ def main():
     ap.add_argument("gateway", nargs="?")
     ap.add_argument("--http", action="store_true", help="use HTTP POST /api/room")
     ap.add_argument("--fire", help="room_id (legacy) or node id that reports FIRE")
+    ap.add_argument("--hazard", action="append", default=[], metavar="NODE=TYPE",
+                    help="node reports this hazard, e.g. node-a1b2c3=PANIC (repeatable)")
     ap.add_argument("--legacy", action="store_true", help="send the old room_id/people_count format")
     ap.add_argument("--floors", action="store_true", help='add an initial "floor" to schema v1 messages')
     ap.add_argument("--period", type=float, default=2.0)
@@ -59,6 +62,10 @@ def main():
     if not gw:
         return
 
+    hazards = dict(h.split("=", 1) for h in a.hazard if "=" in h)
+    if a.fire:
+        hazards.setdefault(a.fire, "FIRE")
+
     udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     udp.settimeout(1.0)
     while True:
@@ -69,7 +76,7 @@ def main():
                     "room_id": rid,
                     "room_name": name,
                     "people_count": random.randint(0, 6),
-                    "hazard": "FIRE" if str(rid) == a.fire else "NONE",
+                    "hazard": hazards.get(str(rid), "NONE"),
                     "online": True,
                 }
             else:
@@ -81,8 +88,8 @@ def main():
                 }
                 if a.floors:
                     msg["floor"] = NODE_FLOORS[rid]
-                if rid == a.fire:
-                    msg["hazard"] = "FIRE"
+                if rid in hazards:
+                    msg["hazard"] = hazards[rid]
             body = json.dumps(msg).encode()
             if a.http:
                 req = urllib.request.Request(f"http://{gw}/api/room", data=body,
