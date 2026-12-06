@@ -1,3 +1,4 @@
+
 # Room Gateway LAN API Guide
 
 Dec 5, 2026 · @BGF
@@ -55,6 +56,7 @@ ESP32-S3 nodes send telemetry schema v1. Only `id` is required; any field left o
 | `hazard` |  | string or `null` | no | Upper-cased, kept to `A-Z 0-9 _`; spaces and `-` become `_`; max 15 characters. Not part of schema v1: nodes that detect hazards add it to the same object. |
 | `online` |  | boolean | no | `false` marks the room stale at once. Omitted means `true`. |
 | `floor` |  | integer | no | Initial floor number, −10 to 99. Used only until the app places the node or sets its floor; a new floor is created if a slot is free. |
+| `ip` |  | string | no | The node's own IPv4 address, e.g. `"192.168.1.57"`. Used for its camera snapshot instead of the packet's sender address; needed when a mesh root forwards the packet. Invalid values are ignored. |
 
 ### How id maps to room\_id
 
@@ -278,7 +280,9 @@ Pushes from changes are at least 150 ms apart. If the phone reads too slowly to 
 | `POST /api/room/location` | Place, move or rename one room |
 | `POST /api/rooms/locations` | Save the positions of many rooms in one request |
 | `PUT /api/rooms/<room_id>/location` | Place one room, id taken from the URL |
-| `DELETE /api/room?id=<room_id>` | Remove a room from the table, including its map position and name |
+| `GET /api/rooms/<id>` | Everything known about one node, including its last raw packet and camera URL (`<id>` = `room_id` or node id) |
+| `DELETE /api/rooms/<id>`, `DELETE /api/room?id=<id>` | Remove one room, including its floor, map position and name |
+| `DELETE /api/rooms?confirm=yes` | Remove every room; `&keep_layout=1` keeps placed/named rooms |
 | `OPTIONS <any path>` | CORS preflight, answers `204` |
 | `UDP :5006` | Discovery beacon and `DISCOVER` replies |
 
@@ -311,9 +315,85 @@ Pushes from changes are at least 150 ms apart. If the phone reads too slowly to 
 
 An ESP node can use the beacon to learn the gateway IP at boot instead of hard-coding it.
 
-### DELETE /api/room
+`/api/info` also carries `"map"`, `"persist"` (flash save state) and `"mem"`, the RAM high-water marks:
 
-`DELETE /api/room?id=105` forgets room 105, including a latched hazard. It returns `{"ok":true}` or `404` with `{"ok":false,"error":"unknown room"}`. If the node is still running, the room reappears with its next report. Use it to clear test rooms or a room whose sensor was removed; it is unauthenticated, so do not expose it in the phone app.
+```json
+"mem": {
+  "ram":   {"axi": {"size": 524288, "static": 172376, "stack_room": 360000}, "dtcm": {"size": 131072, "used": 102944}, "d2": {"size": 294912, "used": 220000}},
+  "stack": {"peak": 3120, "reserved": 8192},
+  "lwip":  {"heap": {"size": 49152, "used": 2100, "peak": 14800, "errors": 0},
+            "pools": {"TCP_PCB": {"size": 12, "used": 3, "peak": 7, "errors": 0}, "PBUF_POOL": {"size": 8, "used": 0, "peak": 2, "errors": 0}}},
+  "http":  {"conns": 6, "conns_peak": 5, "evicted": 2, "refused": 0, "tx_buf": 19456, "tx_peak": 18566,
+            "rx_buf": 6144, "rx_peak": 412, "status_peak": 18566},
+  "log_dropped": 0
+}
+```
+
+- **`errors`:** a value above 0 under `lwip` means that heap or pool ran out.
+- **`evicted` / `refused`:** count the connection-slot events described under Limits.
+- **Shrinking buffers:** read the peaks after a day of real use before making any buffer smaller.
+
+### Deleting nodes: DELETE /api/rooms
+
+A single node, by numeric `room_id` or by its string node id:
+
+```sh
+curl -X DELETE 'http://192.168.1.37/api/rooms/node-11EA54'
+curl -X DELETE 'http://192.168.1.37/api/room?id=node-11EA54'   # same; ?id=1174100 also works
+```
+
+It returns `{"ok":true}`, or `404` with `{"ok":false,"error":"unknown room"}`. The room goes with its floor, map position, app-set name and any latched hazard, and the change is saved to flash about 2 s later.
+
+All nodes at once:
+
+```sh
+curl -X DELETE 'http://192.168.1.37/api/rooms?confirm=yes'                 # {"ok":true,"removed":7,"kept":0}
+curl -X DELETE 'http://192.168.1.37/api/rooms?confirm=yes&keep_layout=1'   # {"ok":true,"removed":4,"kept":3}
+```
+
+- Without `confirm=yes` nothing is changed and the reply is `400`, so a stray request cannot wipe the building.
+- `keep_layout=1` keeps rooms the app placed, named or assigned a floor. They keep their name, floor and position, but their live data (people, BLE, temperature, humidity, hazard, last packet) is cleared, and they show as waiting for their node.
+- Floors and floor plans are never touched.
+- Active alarms are cleared too, so avoid flushing during an incident.
+- A node that is still sending reappears with its next report. Deleting resets what the gateway knows; it does not stop a node.
+
+### Node properties: GET /api/rooms/\<id>
+
+Everything the gateway knows about one node, for a details screen or for debugging. `<id>` is the numeric `room_id` or the node id; an unknown room returns `404`.
+
+```json
+{
+  "room": { "id": "node-11EA54", "room_id": 1174100, "room_name": "Lab", "floor": 1, "people_count": 1, "...": "same object as in /api/status" },
+  "internal": {
+    "people_source": "people_count (camera)",
+    "name_locked": true, "name_default": false, "floor_locked": true,
+    "source_ip": "192.168.1.50", "node_ip": null,
+    "capture_url": "http://192.168.1.50/capture?id=node-11EA54",
+    "first_seen_ago_ms": 812000
+  },
+  "last_packet": {"v":1,"id":"node-11EA54","people_count":1,"ble_count":114,"sensors":{"temp_c":26.9,"hum_pct":33},"floor":1,"room_name":"node-11EA54","online":true},
+  "last_packet_bytes": 148, "last_packet_truncated": false, "last_packet_ago_ms": 700
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `internal.people_source` | Where `people_count` comes from: `people_count (camera)`, `ble_count`, or `none` |
+| `internal.name_locked`, `floor_locked` | true when the app set the name or floor; telemetry values for them are then ignored |
+| `internal.source_ip` | Address the node's packets come from (the mesh root if it forwards them) |
+| `internal.node_ip` | The node's own address, if it sends `"ip"` in its telemetry |
+| `internal.capture_url` | Camera snapshot URL for this node (see below), or null if no address is known |
+| `last_packet` | The node's last telemetry object exactly as received, unknown keys included. It is a string, with `last_packet_truncated: true`, if the object was over 320 bytes. It is null if the node has never reported. |
+
+### Camera snapshot: /capture?id=\<node\_id>
+
+Nodes with a camera serve a picture at `GET /capture?id=<node_id>`, e.g. `http://192.168.1.50/capture?id=node-11EA54`. The gateway does not proxy images: take `capture_url` from `GET /api/rooms/<id>` and load it directly from the node, for example in an image view. The phone must be on the same LAN as the nodes.
+
+- **`id`:** tells the ESP that receives the request which node's camera to answer with. With ESP-WIFI-MESH the request goes to the mesh root, which must answer for or forward to that node.
+- **Address used:** the node's own `"ip"` from telemetry if it sends one, otherwise the address its packets come from.
+- **Legacy numeric nodes** get `id=<room_id>`.
+- **Characters outside `A-Z a-z 0-9 - . _ ~`** in a node id are percent-encoded.
+- **Cache busting:** add a cache-busting parameter such as `&t=<timestamp>` to force a fresh picture.
 
 ## Floors, floor plans and room placement
 
@@ -460,10 +540,12 @@ Every error body is JSON of the form `{"ok":false,"error":"<reason>"}`, except `
 | Room name | 32 bytes UTF-8 |
 | Hazard string | 15 characters |
 | HTTP request, headers plus body | 6144 bytes (map uploads are streamed and not limited by this) |
-| Floor-plan SVG | 49152 bytes (48 KB) |
+| Floors | 6 (numbers −10 to 99, names 23 bytes) |
+| Floor-plan SVG | 24576 bytes (24 KB) per floor |
+| Request path including query | 191 characters |
+| Last raw packet kept per node | 320 bytes (longer packets are shown cut, as a string) |
+| Open TCP connections (all clients) | 6. When all are in use, a new client closes the connection that has been idle longest; it is only reset if all 6 are busy sending. |
 | Map coordinates | ±100000, stored to 0.01 |
-| Request path including query | 127 characters |
-| Open TCP connections (all clients) | 6; extra connections are reset |
 | Event streams | 4 of those 6 |
 | UDP ingest datagram | 1472 bytes payload; fragmented datagrams are dropped |
 | Idle keep-alive connection | closed after 15 s |
