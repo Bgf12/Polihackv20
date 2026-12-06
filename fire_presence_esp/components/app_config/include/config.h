@@ -27,6 +27,11 @@
 #define MESH_XON_QSIZE            16    /* minimum: latest data wins, old packets are not kept
                                            (128 let pending packets eat the internal heap ->
                                            ESP_ERR_MESH_NO_MEMORY) */
+#define MESH_RECOVER_RECONNECT_S  10    /* R22: sends failing this long -> drop parent link, rejoin */
+#define MESH_RECOVER_RESTART_S    40    /* still failing -> restart the mesh stack (no reboot) */
+#define MESH_RECOVER_GAP_MS       500   /* pause between stop and start of a recovery step */
+#define MESH_HEAP_LOW_BYTES       8192  /* largest free internal block below this -> drop
+                                           queued mesh packets before sends start failing */
 #define MESH_UPSTREAM_STALE_MAX   4     /* more packets than this still waiting for the parent
                                            when a new one is sent = stalled link: drop them
                                            (normal drain takes milliseconds) */
@@ -369,4 +374,6 @@ _Static_assert(NODE_WD_NO_SEND_S >= 4 * REPORT_INTERVAL_MS / 1000 && NODE_WD_BAC
 _Static_assert(CAPTURE_RELAY_MAX_PENDING < MESH_UPSTREAM_STALE_MAX,
                "picture pieces in flight must stay below the stale-flush threshold");
 _Static_assert(MESH_XON_QSIZE >= 16, "ESP-MESH minimum");
+_Static_assert(MESH_RECOVER_RECONNECT_S < MESH_RECOVER_RESTART_S && MESH_RECOVER_RESTART_S + 20 < NODE_WD_NO_SEND_S,
+               "recovery steps must come before the watchdog reboot");
 _Static_assert(BLE_LEARNED_MAX >= 1 && BLE_LEARNED_MAX <= 255, "learned table size");

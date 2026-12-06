@@ -10,6 +10,8 @@
 #include "esp_netif.h"
 #include "esp_event.h"
 #include "esp_mac.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -25,6 +27,17 @@ static uint8_t s_rx_buf[MESH_RX_BUF_SIZE];
 static volatile bool s_started, s_connected, s_is_root, s_has_ip;
 static volatile int s_layer = -1;
 static volatile uint32_t s_send_ok, s_send_fail, s_flushed;
+/* recovery ladder (R22): time sends started failing (0 = working), stage reached */
+static volatile uint32_t s_fail_since_ms;   /* 32-bit: written by several tasks; 0 = working */
+static volatile esp_err_t s_last_err;
+static int      s_stage;
+static uint32_t now_ms32(void)   /* never 0, so 0 can mean "not failing" */
+{
+    uint32_t t = (uint32_t)(esp_timer_get_time() / 1000);
+    return t ? t : 1;
+}
+static bool     s_heap_low;
+static uint32_t s_reconnects, s_restarts;
 
 static void update_root_state(void)
 {
@@ -141,6 +154,35 @@ static void mesh_rx_task(void *arg)
     }
 }
 
+/* All settings that must be made while the mesh is stopped: at init, and
+ * again before a mesh restart (R22), because esp_mesh_stop resets them. */
+static esp_err_t mesh_configure(void)
+{
+    esp_err_t e = ESP_OK, r;
+#define TRY(x) do { r = (x); if (r != ESP_OK && e == ESP_OK) e = r; } while (0)
+    TRY(esp_mesh_set_topology(MESH_TOPO_TREE));
+    TRY(esp_mesh_set_max_layer(MESH_MAX_LAYER));
+    TRY(esp_mesh_set_vote_percentage(MESH_VOTE_PERCENTAGE));
+    TRY(esp_mesh_set_xon_qsize(MESH_XON_QSIZE));
+    TRY(esp_mesh_set_ap_assoc_expire(MESH_AP_ASSOC_EXPIRE_S));
+    TRY(esp_mesh_send_block_time(MESH_SEND_BLOCK_MS));
+    TRY(esp_mesh_disable_ps());
+
+    mesh_cfg_t cfg = MESH_INIT_CONFIG_DEFAULT();
+    memcpy(cfg.mesh_id.addr, s_mesh_id, sizeof(s_mesh_id));
+    cfg.channel = MESH_CHANNEL;
+    cfg.router.ssid_len = strlen(MESH_ROUTER_SSID);
+    memcpy(cfg.router.ssid, MESH_ROUTER_SSID, cfg.router.ssid_len);
+    memcpy(cfg.router.password, MESH_ROUTER_PASSWORD, strlen(MESH_ROUTER_PASSWORD));
+    TRY(esp_mesh_set_ap_authmode(MESH_AP_AUTHMODE));
+    cfg.mesh_ap.max_connection = MESH_AP_MAX_CONNECTIONS;
+    cfg.mesh_ap.nonmesh_max_connection = MESH_NONMESH_MAX_CONN;
+    memcpy(cfg.mesh_ap.password, MESH_AP_PASSWORD, strlen(MESH_AP_PASSWORD));
+    TRY(esp_mesh_set_config(&cfg));
+#undef TRY
+    return e;
+}
+
 esp_err_t mesh_net_init(const mesh_net_callbacks_t *cb)
 {
     if (cb) s_cb = *cb;
@@ -162,25 +204,7 @@ esp_err_t mesh_net_init(const mesh_net_callbacks_t *cb)
 
     ESP_ERROR_CHECK(esp_mesh_init());
     ESP_ERROR_CHECK(esp_event_handler_register(MESH_EVENT, ESP_EVENT_ANY_ID, mesh_event_handler, NULL));
-    ESP_ERROR_CHECK(esp_mesh_set_topology(MESH_TOPO_TREE));
-    ESP_ERROR_CHECK(esp_mesh_set_max_layer(MESH_MAX_LAYER));
-    ESP_ERROR_CHECK(esp_mesh_set_vote_percentage(MESH_VOTE_PERCENTAGE));
-    ESP_ERROR_CHECK(esp_mesh_set_xon_qsize(MESH_XON_QSIZE));
-    ESP_ERROR_CHECK(esp_mesh_set_ap_assoc_expire(MESH_AP_ASSOC_EXPIRE_S));
-    ESP_ERROR_CHECK(esp_mesh_send_block_time(MESH_SEND_BLOCK_MS));
-    ESP_ERROR_CHECK(esp_mesh_disable_ps());
-
-    mesh_cfg_t cfg = MESH_INIT_CONFIG_DEFAULT();
-    memcpy(cfg.mesh_id.addr, s_mesh_id, sizeof(s_mesh_id));
-    cfg.channel = MESH_CHANNEL;
-    cfg.router.ssid_len = strlen(MESH_ROUTER_SSID);
-    memcpy(cfg.router.ssid, MESH_ROUTER_SSID, cfg.router.ssid_len);
-    memcpy(cfg.router.password, MESH_ROUTER_PASSWORD, strlen(MESH_ROUTER_PASSWORD));
-    ESP_ERROR_CHECK(esp_mesh_set_ap_authmode(MESH_AP_AUTHMODE));
-    cfg.mesh_ap.max_connection = MESH_AP_MAX_CONNECTIONS;
-    cfg.mesh_ap.nonmesh_max_connection = MESH_NONMESH_MAX_CONN;
-    memcpy(cfg.mesh_ap.password, MESH_AP_PASSWORD, strlen(MESH_AP_PASSWORD));
-    ESP_ERROR_CHECK(esp_mesh_set_config(&cfg));
+    ESP_ERROR_CHECK(mesh_configure());
 
     BaseType_t ok = xTaskCreatePinnedToCore(mesh_rx_task, "mesh_rx", MESH_RX_TASK_STACK, NULL,
                                             MESH_RX_TASK_PRIO, NULL, CORE_NET);
@@ -226,6 +250,8 @@ esp_err_t mesh_net_send_to_root(const uint8_t *data, size_t len)
     }
     if (!s_connected) {
         s_send_fail++;
+        s_last_err = ESP_ERR_INVALID_STATE;
+        if (!s_fail_since_ms) s_fail_since_ms = now_ms32();
         ESP_LOGD(TAG, "send skipped: no parent");
         return ESP_ERR_INVALID_STATE;
     }
@@ -246,11 +272,82 @@ esp_err_t mesh_net_send_to_root(const uint8_t *data, size_t len)
     }
     if (err != ESP_OK) {
         s_send_fail++;
+        s_last_err = err;
+        if (!s_fail_since_ms) s_fail_since_ms = now_ms32();
         ESP_LOGD(TAG, "send failed: %s", esp_err_to_name(err));
         return err;
     }
     s_send_ok++;
+    s_fail_since_ms = 0;
     return ESP_OK;
+}
+
+/* ---- recovery ladder (R22) ---- */
+
+static void log_memory(const char *why)
+{
+    mesh_tx_pending_t p = {0};
+    esp_mesh_get_tx_pending(&p);
+    wifi_ap_record_t ap = {0};
+    esp_wifi_sta_get_ap_info(&ap);
+    ESP_LOGW(TAG, "%s | last error %s | internal RAM free %u, largest block %u, min %u | "
+             "pending to parent %d+%d, to children %d+%d, mgmt %d | parent rssi %d layer %d",
+             why, esp_err_to_name(s_last_err),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             p.to_parent, p.to_parent_p2p, p.to_child, p.to_child_p2p, p.mgmt,
+             ap.rssi, s_layer);
+}
+
+void mesh_net_check_health(void)
+{
+    if (!s_started || s_is_root) {   /* root problems are the uplink's (watchdog) */
+        s_stage = 0;
+        return;
+    }
+
+    /* early: memory for the next packet is getting tight -> drop queued ones */
+    size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    if (largest < MESH_HEAP_LOW_BYTES) {
+        if (!s_heap_low) log_memory("internal RAM low: dropping queued mesh packets");
+        s_heap_low = true;
+        esp_mesh_flush_upstream_packets();
+        s_flushed++;
+    } else if (largest > 2 * MESH_HEAP_LOW_BYTES) {
+        s_heap_low = false;
+    }
+
+    uint32_t since = s_fail_since_ms;
+    if (!since) {
+        if (s_stage) ESP_LOGI(TAG, "sending works again (recovered at stage %d)", s_stage);
+        s_stage = 0;
+        return;
+    }
+    uint32_t failing_ms = now_ms32() - since;   /* wrap-safe */
+    if (s_stage == 0) {
+        log_memory("sends to the root failing");
+        s_stage = 1;
+    }
+    if (s_stage == 1 && failing_ms >= MESH_RECOVER_RECONNECT_S * 1000) {
+        log_memory("still failing: dropping queued packets and the parent link, rejoining");
+        s_reconnects++;
+        esp_mesh_flush_upstream_packets();
+        esp_mesh_disconnect();
+        vTaskDelay(pdMS_TO_TICKS(MESH_RECOVER_GAP_MS));
+        esp_mesh_connect();
+        s_stage = 2;
+    } else if (s_stage == 2 && failing_ms >= MESH_RECOVER_RESTART_S * 1000) {
+        log_memory("still failing: restarting the mesh stack (frees all its queues, no reboot)");
+        s_restarts++;
+        esp_err_t e = esp_mesh_stop();
+        vTaskDelay(pdMS_TO_TICKS(MESH_RECOVER_GAP_MS));
+        if (e == ESP_OK) e = mesh_configure();
+        if (e == ESP_OK) e = esp_mesh_start();
+        ESP_LOGW(TAG, "mesh restart: %s (internal RAM free now %u)", esp_err_to_name(e),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        s_stage = 3;   /* next and last step: the no-data watchdog reboot */
+    }
 }
 
 esp_err_t mesh_net_send_to_node(const uint8_t mac[6], const uint8_t *data, size_t len)
@@ -308,6 +405,8 @@ void mesh_net_get_status(mesh_net_status_t *out)
     out->send_ok   = s_send_ok;
     out->send_fail = s_send_fail;
     out->flushed   = s_flushed;
+    out->reconnects = s_reconnects;
+    out->restarts  = s_restarts;
     out->upstream_pending = mesh_net_upstream_pending();
     if (s_connected) {
         wifi_ap_record_t ap;

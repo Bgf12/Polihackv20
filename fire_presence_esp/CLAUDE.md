@@ -81,7 +81,8 @@ root:  reports from all nodes (incl. itself) -> validate -> batch -> UDP -> gate
   PlatformIO's ESP-IDF builder skips: packs the YOLO model into
   `coco_detect.espdl.S`, and links esp-dl's prebuilt `libfbs_model.a`
 - Build quirks: after adding a source file to any component (e.g.
-  `components/sensor_drivers/`) run `pio run -t clean` once; PlatformIO
+  `components/sensor_drivers/`) or changing a component's CMakeLists.txt
+  (e.g. PRIV_REQUIRES) run `pio run -t clean` once; PlatformIO
   does not re-run CMake configure on its own, and the link then fails with
   undefined references.
   On Windows, nothing may hold a folder inside `managed_components/` open
@@ -264,6 +265,21 @@ R21. [built] Watchdogs (user request 2026-12-06: nodes sometimes crash or
     resets it. The restart counter lives in RTC no-init memory (survives a
     restart, not a power cycle). Every boot logs why the previous run ended
     (power on, crash, task watchdog, no-data watchdog, brownout, ...).
+R22. [built] Mesh recovery before reboot (user request 2026-12-06:
+    ESP_ERR_MESH_NO_MEMORY still occurs after a while). mesh_net_check_health()
+    runs every report period on non-root nodes:
+    early: largest free internal block < MESH_HEAP_LOW_BYTES (8 KB) ->
+      log memory state, drop queued upstream packets;
+    sends to the root failing (any error, also "no parent"):
+      at once: log internal free / largest block / minimum, pending packets
+      per queue, parent RSSI, layer, last error (tells what ran out);
+      10 s (MESH_RECOVER_RECONNECT_S): drop queued packets and the parent
+      link (esp_mesh_disconnect / connect), rejoin, maybe to a better parent;
+      40 s (MESH_RECOVER_RESTART_S): restart the mesh stack (esp_mesh_stop,
+      reapply mesh_configure(), esp_mesh_start): frees all mesh queues and
+      buffers without a reboot (camera, BLE learning, sensors keep running);
+      120 s: the R21 no-data watchdog reboots (last resort).
+    The first successful send resets the ladder ("sending works again").
 
 ## Report format (frozen: do not change without asking)
 
@@ -435,6 +451,11 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 - Boot: `watchdog: previous run ended: <reason>` (crash, task watchdog,
   no-data watchdog #n, brownout, ...). Before a no-data restart:
   `watchdog: no data sent for N s (limit L s): root= ip= parent= layer= ...`
+- R22: `mesh_net: sends to the root failing | last error .. | internal RAM
+  free .., largest block .., min .. | pending to parent .. | parent rssi ..`,
+  then `still failing: dropping ... rejoining`, `restarting the mesh stack`,
+  `sending works again (recovered at stage N)`. The 30 s diag adds
+  `largest=` (internal heap) and `reconnects= mesh restarts=`
 - `mesh_net: dropped N stale upstream packet(s): <why>`: the link to the
   parent stalled and old data was thrown away (diag line shows
   `upstream pending=` and `flushed=`)
@@ -570,7 +591,7 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 ## Stages and process
 
 Done: 1 (mesh), 2 (BLE), 3 (combined report over mesh), 3b (sensor registry),
-3c (DHT11), gas sensor + hazards (R18), BLE filter (R19), picture on request (R20), watchdogs (R21) (all built, not yet on hardware), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
+3c (DHT11), gas sensor + hazards (R18), BLE filter (R19), picture on request (R20), watchdogs (R21), mesh recovery (R22) (all built, not yet on hardware), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
 dual-core, memory fixes; user reports "kind of accurate occupancy").
 To do: 4a (gateway_discovery, R9), 4c (offline children R10 and root
 changeover check), 5 (diagnostics and hardening).

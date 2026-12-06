@@ -90,7 +90,8 @@ static void report_task(void *arg)
             if (d != last_dgrams || !NODE_WD_ROOT_NEEDS_UPLINK) node_watchdog_data_sent();
             last_dgrams = d;
         }
-        node_watchdog_check();   /* restarts if nothing was sent for too long */
+        mesh_net_check_health(); /* R22: recover a stuck mesh link without rebooting */
+        node_watchdog_check();   /* last resort: restarts if nothing was sent for too long */
 
         /* BLE learning (R19): only a healthy camera seeing nobody means "empty" */
         vision_snapshot_t vs;
@@ -114,16 +115,18 @@ static void log_diagnostics(void)
 {
     mesh_net_status_t st;
     mesh_net_get_status(&st);
-    ESP_LOGI(TAG, "diag heap free=%u min=%u | psram free=%u min=%u",
+    ESP_LOGI(TAG, "diag heap free=%u min=%u largest=%u | psram free=%u min=%u",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
     ESP_LOGI(TAG, "diag mesh layer=%d root=%d ip=%d parent_rssi=%d routes=%d send ok=%lu fail=%lu "
-             "upstream pending=%d flushed=%lu",
+             "upstream pending=%d flushed=%lu reconnects=%lu mesh restarts=%lu",
              st.layer, st.is_root, st.has_ip, st.parent_rssi, st.routing_table_size,
              (unsigned long)st.send_ok, (unsigned long)st.send_fail,
-             st.upstream_pending, (unsigned long)st.flushed);
+             st.upstream_pending, (unsigned long)st.flushed,
+             (unsigned long)st.reconnects, (unsigned long)st.restarts);
     ESP_LOGI(TAG, "diag stack free (bytes): report=%u sensors=%u serial_json=%u",
              (unsigned)uxTaskGetStackHighWaterMark(s_report_task),
              (unsigned)uxTaskGetStackHighWaterMark(s_sensor_task),
