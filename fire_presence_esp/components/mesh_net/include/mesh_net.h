@@ -31,6 +31,10 @@ typedef struct {
     int      routing_table_size;
     uint32_t send_ok;
     uint32_t send_fail;
+    uint32_t flushed;       /* times stale upstream packets were dropped */
+    uint32_t reconnects;    /* R22 recovery: parent link dropped and rejoined */
+    uint32_t restarts;      /* R22 recovery: mesh stack restarted (no reboot) */
+    int      upstream_pending;   /* packets waiting for the parent right now */
 } mesh_net_status_t;
 
 /* Initialise Wi-Fi + mesh. Call once, after nvs_flash_init(). */
@@ -46,6 +50,16 @@ esp_err_t   mesh_net_send_to_node(const uint8_t mac[6], const uint8_t *data, siz
 /* Root only: find a node of the mesh by its ID ("node-XXXXXX", hex case
  * ignored) in the routing table. Fills mac and returns true if found. */
 bool        mesh_net_find_node(const char *node_id, uint8_t mac[6]);
+
+/* R22: call periodically (report task). Non-root: when sends to the root
+ * keep failing, escalates: log memory state -> after MESH_RECOVER_RECONNECT_S
+ * drop queued packets and the parent link and rejoin -> after
+ * MESH_RECOVER_RESTART_S restart the mesh stack. Also drops queued packets
+ * early when internal RAM gets tight. A reboot stays the watchdog's job. */
+void        mesh_net_check_health(void);
+
+/* Packets waiting to go to the parent (0 on the root). */
+int         mesh_net_upstream_pending(void);
 
 bool        mesh_net_is_root(void);
 const char *mesh_net_node_id(void);   /* "node-XXXXXX", valid after init */

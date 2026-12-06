@@ -68,7 +68,8 @@ root:  reports from all nodes (incl. itself) -> validate -> batch -> UDP -> gate
     model, about 5.5 MB used), no OTA
   - default cache sizes (16 KB I / 32 KB D) with 64-byte data cache lines.
     Larger caches cost ~48 KB internal RAM and made BLE init fail
-  - task watchdog 10 s (one inference keeps both cores busy for seconds)
+  - task watchdog 20 s and it RESETS the chip (CONFIG_ESP_TASK_WDT_PANIC,
+    R21; one inference keeps both cores busy for seconds)
   - Wi-Fi, lwIP, esp_timer, NimBLE host pinned to core 0; camera driver
     task on core 1
   - YOLO11n 640 model selected and embedded in flash rodata
@@ -80,7 +81,8 @@ root:  reports from all nodes (incl. itself) -> validate -> batch -> UDP -> gate
   PlatformIO's ESP-IDF builder skips: packs the YOLO model into
   `coco_detect.espdl.S`, and links esp-dl's prebuilt `libfbs_model.a`
 - Build quirks: after adding a source file to any component (e.g.
-  `components/sensor_drivers/`) run `pio run -t clean` once; PlatformIO
+  `components/sensor_drivers/`) or changing a component's CMakeLists.txt
+  (e.g. PRIV_REQUIRES) run `pio run -t clean` once; PlatformIO
   does not re-run CMake configure on its own, and the link then fails with
   undefined references.
   On Windows, nothing may hold a folder inside `managed_components/` open
@@ -130,6 +132,16 @@ R5. [done] Uplink (root only, own task): validates each report, batches
     is swappable behind the uplink API.
 R6. [done] Failed sends (no parent, no route, queue full, sendto error) are
     normal: logged at low severity, never crash or block.
+    Latest data wins, no backlog (user 2026-12-06, after
+    ESP_ERR_MESH_NO_MEMORY on a stalled node): mesh queue MESH_XON_QSIZE
+    16 (ESP-MESH minimum; was 128, which let pending packets use up the
+    internal heap). Before each send to the root, if more than
+    MESH_UPSTREAM_STALE_MAX (4) packets still wait for the parent, they are
+    flushed (esp_mesh_flush_upstream_packets: own and forwarded, all older
+    than the new one); on ESP_ERR_MESH_NO_MEMORY / QUEUE_FULL the queue is
+    flushed and the new packet sent once more. Root uplink queue full ->
+    the OLDEST report is dropped. Reports must stay MESH_TOS_P2P (ESP-MESH
+    requires it toward the root), so hop retransmission stays.
 R7. [done] Sensors: one interface (name, init, read -> named values, own
     sample interval), enabled per sensor in config.h. Reads run on their own
     task. Current set: DHT11 (temp_c, hum_pct), gas (gas_mv: averaged,
@@ -223,19 +235,51 @@ R20. [built] Picture on request (user request 2026-12-05): GET
     Relay (capture_relay): the root looks the id up in the mesh routing
     table (404 if absent), sends a REQ; the node creates a short-lived task
     (4 KB, deleted afterwards) that takes the picture and sends it back in
-    1 KB DATA chunks (12-byte header: magic 0xCA, type, request id, total,
+    1 KB DATA chunks, paced to at most CAPTURE_RELAY_MAX_PENDING (2) in
+    flight so a picture never fills the mesh queue (12-byte header: magic 0xCA, type, request id, total,
     offset), or an ERR with its esp_err_t. Binary relay messages start
     with 0xCA, never '{', so main.c routes them apart from JSON reports.
     The root reassembles in order into a 160 KB PSRAM buffer; a missing or
     out-of-order chunk, a foreign or stale request id fail cleanly (503/504,
     never a broken picture). One relay at a time; timeout 30 s.
-    Mesh receive buffer 1088 B (was 512) to carry a chunk. The vision task takes the picture (it stays the only
+    Mesh receive buffer 1088 B (was 512) to carry a chunk.
+    On every node the vision task takes the picture (it stays the only
     camera user): at once when idle, after the running inference otherwise
     (wait up to CAPTURE_TIMEOUT_MS 15 s, then 503). One request at a time;
     a requester that times out leaves cleanly. Wake-up uses a semaphore,
     not a task notification (esp-dl's workers use notifications on the
     vision task). Normal counting continues unchanged. No authentication.
     CAPTURE_HTTP_ENABLED 0 compiles it out completely.
+R21. [built] Watchdogs (user request 2026-12-06: nodes sometimes crash or
+    fall off the mesh). (1) Hang: the ESP-IDF task watchdog now resets the
+    chip (it only printed before): report, sensors and uplink tasks are
+    subscribed, plus both idle tasks; timeout 20 s. Crashes already reboot
+    (panic -> reboot). (2) No data (node_watchdog, checked by the report
+    task): a node restarts when it has sent nothing for NODE_WD_NO_SEND_S
+    (120 s). Node: a report accepted by its mesh parent counts. Root: a
+    datagram sent to the gateway counts (NODE_WD_ROOT_NEEDS_UPLINK), so a
+    root without router or IP restarts and another node can become root.
+    A root role change restarts the clock. Consecutive no-data restarts
+    double the limit up to NODE_WD_BACKOFF_MAX_S (30 min), so a long router
+    outage does not reboot the mesh every 2 min; the first data sent
+    resets it. The restart counter lives in RTC no-init memory (survives a
+    restart, not a power cycle). Every boot logs why the previous run ended
+    (power on, crash, task watchdog, no-data watchdog, brownout, ...).
+R22. [built] Mesh recovery before reboot (user request 2026-12-06:
+    ESP_ERR_MESH_NO_MEMORY still occurs after a while). mesh_net_check_health()
+    runs every report period on non-root nodes:
+    early: largest free internal block < MESH_HEAP_LOW_BYTES (8 KB) ->
+      log memory state, drop queued upstream packets;
+    sends to the root failing (any error, also "no parent"):
+      at once: log internal free / largest block / minimum, pending packets
+      per queue, parent RSSI, layer, last error (tells what ran out);
+      10 s (MESH_RECOVER_RECONNECT_S): drop queued packets and the parent
+      link (esp_mesh_disconnect / connect), rejoin, maybe to a better parent;
+      40 s (MESH_RECOVER_RESTART_S): restart the mesh stack (esp_mesh_stop,
+      reapply mesh_configure(), esp_mesh_start): frees all mesh queues and
+      buffers without a reboot (camera, BLE learning, sensors keep running);
+      120 s: the R21 no-data watchdog reboots (last resort).
+    The first successful send resets the ladder ("sending works again").
 
 ## Report format (frozen: do not change without asking)
 
@@ -329,6 +373,7 @@ Components (each with a .h API, no cross-includes of internals):
 | capture_relay | is_msg, fetch, on_root_rx, on_node_rx | R20: picture REQ/DATA/ERR protocol over the mesh, both sides |
 | camera_vision | init, start, get_snapshot, state_name, capture_jpeg | camera + esp-dl YOLO11n (vision_infer.cpp, vision_model.h) |
 | centroid_tracker | init, update, get_counts | pure logic, host-tested; UNUSED since v5, kept for a possible doorway mode |
+| node_watchdog | init, subscribe, feed, data_sent, check | R21: task watchdog subscription, no-data restart with back-off, boot reason log |
 | gateway_discovery | init, get_ip, notify_failure | [todo] R9 |
 | src/main.c, sensor_table.c | | wiring, report task, sensor task, serial JSON task; the sensor registry table |
 
@@ -349,9 +394,9 @@ Rules:
 |---|---|---|---|
 | Wi-Fi, lwIP, esp_timer, NimBLE host | 0 | IDF | system |
 | mesh_rx | 0 | 5 | blocks in esp_mesh_recv |
-| uplink | 0 | 4 | root only |
-| report | 0 | 3 | every 3 s |
-| sensors | 0 | 2 | sample_all every 100 ms tick |
+| uplink | 0 | 4 | root only; task watchdog |
+| report | 0 | 3 | every 3 s; task watchdog; runs the no-data check (R21) |
+| sensors | 0 | 2 | sample_all every 100 ms tick; task watchdog |
 | serial_json | 0 | 1 | only task allowed to wait on the USB console |
 | httpd | 0 | 2 | R20 picture server, root only; JPEG encoding runs on the vision task |
 | cap_relay | 0 | 2 | R20, non-root node, exists only while it sends a picture (4 KB) |
@@ -403,6 +448,17 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 - vision_state: disabled, no_psram, camera_failed, wait_start,
   loading_model, model_failed (detail says why), warming_up, capturing,
   inferring, idle. A state whose state_ms keeps growing is stuck
+- Boot: `watchdog: previous run ended: <reason>` (crash, task watchdog,
+  no-data watchdog #n, brownout, ...). Before a no-data restart:
+  `watchdog: no data sent for N s (limit L s): root= ip= parent= layer= ...`
+- R22: `mesh_net: sends to the root failing | last error .. | internal RAM
+  free .., largest block .., min .. | pending to parent .. | parent rssi ..`,
+  then `still failing: dropping ... rejoining`, `restarting the mesh stack`,
+  `sending works again (recovered at stage N)`. The 30 s diag adds
+  `largest=` (internal heap) and `reconnects= mesh restarts=`
+- `mesh_net: dropped N stale upstream packet(s): <why>`: the link to the
+  parent stalled and old data was thrown away (diag line shows
+  `upstream pending=` and `flushed=`)
 - Log lines: `vision: people=N infer=Tms frame#F ok=1` per picture; memory
   budget at boot, after model load and after the first inference;
   `main: internal RAM after mesh + BLE init`; every 30 s heap/PSRAM free
@@ -454,6 +510,11 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 - sdkconfig.defaults vs. a stale generated sdkconfig
 - Thermal: inference loads both cores for seconds every 9 s in a small
   enclosure; the period is configurable
+- Watchdog resets (R21): an inference longer than 20 s now resets the chip
+  (idle tasks starve); a router outage restarts the root with back-off
+  (120 s, 240 s, ... 30 min); a restart drops the node's BLE learning (RAM
+  only) and the root's uplink batch. Set NODE_WD_ENABLED 0 to rule the
+  no-data watchdog out while debugging
 - Long-uptime heap fragmentation (watch minimum free heap in the 30 s log)
 
 ## Extension points (design for, don't implement)
@@ -530,7 +591,7 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 ## Stages and process
 
 Done: 1 (mesh), 2 (BLE), 3 (combined report over mesh), 3b (sensor registry),
-3c (DHT11), gas sensor + hazards (R18), BLE filter (R19), picture on request (R20) (all built, not yet on hardware), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
+3c (DHT11), gas sensor + hazards (R18), BLE filter (R19), picture on request (R20), watchdogs (R21), mesh recovery (R22) (all built, not yet on hardware), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
 dual-core, memory fixes; user reports "kind of accurate occupancy").
 To do: 4a (gateway_discovery, R9), 4c (offline children R10 and root
 changeover check), 5 (diagnostics and hardening).
@@ -592,4 +653,5 @@ anything that breaks the frozen report format, then implement."
   (potentiometer placeholder) and hazard rules (R18: FIRE, SMOKE, SAFE);
   BLE personal-device filter (R19: rules + camera/stationarity learning);
   picture on request (R20: GET /capture?id=<node-id> on the root, relayed
-  over the mesh in chunks, one JPEG, no auth)
+  over the mesh in chunks, one JPEG, no auth); watchdogs (R21: task watchdog
+  resets, no-data restart with back-off, boot reason in the log)

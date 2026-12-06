@@ -40,6 +40,12 @@ static uint16_t      s_node_req;
 
 static void send_retry(const uint8_t *msg, size_t len, bool *ok)
 {
+    /* pace: send the next piece only when the previous ones have left, so a
+     * picture never fills the mesh queue (which only keeps the latest data) */
+    for (int w = 0; *ok && mesh_net_upstream_pending() >= CAPTURE_RELAY_MAX_PENDING; w++) {
+        if (w >= CAPTURE_RELAY_PACE_WAITS) { *ok = false; return; }   /* link stalled */
+        vTaskDelay(pdMS_TO_TICKS(CAPTURE_RELAY_RETRY_MS));
+    }
     for (int i = 0; *ok && i <= CAPTURE_RELAY_SEND_RETRIES; i++) {
         if (mesh_net_send_to_root(msg, len) == ESP_OK) return;
         vTaskDelay(pdMS_TO_TICKS(CAPTURE_RELAY_RETRY_MS));   /* queue full or no route yet */

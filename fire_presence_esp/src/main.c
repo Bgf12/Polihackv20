@@ -11,6 +11,7 @@
 #include "uplink.h"
 #include "capture_http.h"
 #include "capture_relay.h"
+#include "node_watchdog.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_heap_caps.h"
@@ -58,7 +59,9 @@ static void on_root_ip(bool has_ip)
 static void sensor_task(void *arg)
 {
     sensor_table_register_all();
+    node_watchdog_subscribe();   /* a hung sensor read resets the chip */
     for (;;) {
+        node_watchdog_feed();
         sensor_registry_sample_all();
         vTaskDelay(pdMS_TO_TICKS(SENSOR_TICK_MS));
     }
@@ -67,9 +70,28 @@ static void sensor_task(void *arg)
 static void report_task(void *arg)
 {
     char buf[CONTRACT_A_MAX_LEN + 1];
+    bool was_root = false;
+    uint32_t last_dgrams = 0;
+    node_watchdog_subscribe();
     for (;;) {
         int jitter = (int)(esp_random() % (2 * REPORT_JITTER_MS + 1)) - REPORT_JITTER_MS;
         vTaskDelay(pdMS_TO_TICKS(REPORT_INTERVAL_MS + jitter));
+        node_watchdog_feed();
+
+        /* R21 no-data watchdog. A role change is a fresh start: a new root
+         * gets the full limit to get its IP and reach the gateway */
+        bool root = mesh_net_is_root();
+        if (root != was_root) {
+            node_watchdog_data_sent();
+            was_root = root;
+        }
+        if (root) {
+            uint32_t d = uplink_datagrams_sent();
+            if (d != last_dgrams || !NODE_WD_ROOT_NEEDS_UPLINK) node_watchdog_data_sent();
+            last_dgrams = d;
+        }
+        mesh_net_check_health(); /* R22: recover a stuck mesh link without rebooting */
+        node_watchdog_check();   /* last resort: restarts if nothing was sent for too long */
 
         /* BLE learning (R19): only a healthy camera seeing nobody means "empty" */
         vision_snapshot_t vs;
@@ -84,6 +106,7 @@ static void report_task(void *arg)
         size_t n = telemetry_build_report(buf, sizeof(buf));
         if (n == 0) continue;
         esp_err_t err = mesh_net_send_to_root((const uint8_t *)buf, n);
+        if (err == ESP_OK && !root) node_watchdog_data_sent();   /* accepted by the parent */
         ESP_LOGI(TAG, "report %s send=%s", buf, esp_err_to_name(err));
     }
 }
@@ -92,14 +115,18 @@ static void log_diagnostics(void)
 {
     mesh_net_status_t st;
     mesh_net_get_status(&st);
-    ESP_LOGI(TAG, "diag heap free=%u min=%u | psram free=%u min=%u",
+    ESP_LOGI(TAG, "diag heap free=%u min=%u largest=%u | psram free=%u min=%u",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
              (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
-    ESP_LOGI(TAG, "diag mesh layer=%d root=%d ip=%d parent_rssi=%d routes=%d send ok=%lu fail=%lu",
+    ESP_LOGI(TAG, "diag mesh layer=%d root=%d ip=%d parent_rssi=%d routes=%d send ok=%lu fail=%lu "
+             "upstream pending=%d flushed=%lu reconnects=%lu mesh restarts=%lu",
              st.layer, st.is_root, st.has_ip, st.parent_rssi, st.routing_table_size,
-             (unsigned long)st.send_ok, (unsigned long)st.send_fail);
+             (unsigned long)st.send_ok, (unsigned long)st.send_fail,
+             st.upstream_pending, (unsigned long)st.flushed,
+             (unsigned long)st.reconnects, (unsigned long)st.restarts);
     ESP_LOGI(TAG, "diag stack free (bytes): report=%u sensors=%u serial_json=%u",
              (unsigned)uxTaskGetStackHighWaterMark(s_report_task),
              (unsigned)uxTaskGetStackHighWaterMark(s_sensor_task),
@@ -154,6 +181,7 @@ static void start_task(TaskFunction_t fn, const char *name, uint32_t stack, UBas
 
 void app_main(void)
 {
+    node_watchdog_init();   /* first: say why the previous run ended (crash, watchdog, ...) */
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());

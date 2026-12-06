@@ -24,7 +24,17 @@
 #define MESH_NONMESH_MAX_CONN     0     /* no plain Wi-Fi stations on the mesh AP */
 #define MESH_VOTE_PERCENTAGE      1.0f  /* root election threshold */
 #define MESH_AP_ASSOC_EXPIRE_S    10
-#define MESH_XON_QSIZE            128
+#define MESH_XON_QSIZE            16    /* minimum: latest data wins, old packets are not kept
+                                           (128 let pending packets eat the internal heap ->
+                                           ESP_ERR_MESH_NO_MEMORY) */
+#define MESH_RECOVER_RECONNECT_S  10    /* R22: sends failing this long -> drop parent link, rejoin */
+#define MESH_RECOVER_RESTART_S    40    /* still failing -> restart the mesh stack (no reboot) */
+#define MESH_RECOVER_GAP_MS       500   /* pause between stop and start of a recovery step */
+#define MESH_HEAP_LOW_BYTES       8192  /* largest free internal block below this -> drop
+                                           queued mesh packets before sends start failing */
+#define MESH_UPSTREAM_STALE_MAX   4     /* more packets than this still waiting for the parent
+                                           when a new one is sent = stalled link: drop them
+                                           (normal drain takes milliseconds) */
 #define MESH_SEND_BLOCK_MS        100   /* max time esp_mesh_send may block (R6) */
 #define MESH_RX_BUF_SIZE          1088  /* > report max (256) and a picture chunk (R20:
                                            CAPTURE_RELAY_CHUNK + header); <= MESH_MPS */
@@ -153,7 +163,7 @@
 #define UPLINK_DGRAM_TARGET       1200   /* ... or before exceeding this size */
 #define UPLINK_ROOM_MAX_LEN       384    /* one mapped room object */
 #define UPLINK_MAX_KEY_LEN        32
-#define UPLINK_QUEUE_LEN          16     /* contract A messages waiting at root */
+#define UPLINK_QUEUE_LEN          16     /* reports waiting at root; full -> oldest dropped */
 #define UPLINK_REPLY_BUF          512
 #define UPLINK_POLL_MS            100
 #define UPLINK_RETRY_MS           1000
@@ -254,6 +264,25 @@
 #define CAPTURE_RELAY_TIMEOUT_MS  (CAPTURE_TIMEOUT_MS + 15000)  /* picture + transfer */
 #define CAPTURE_RELAY_SEND_RETRIES 20     /* per chunk, when the mesh queue is full */
 #define CAPTURE_RELAY_RETRY_MS    20
+#define CAPTURE_RELAY_MAX_PENDING 2       /* pieces in flight to the parent at most */
+#define CAPTURE_RELAY_PACE_WAITS  100     /* x RETRY_MS: give up if the link stays stalled 2 s */
+
+/* ===== Watchdogs (R21): a node that hangs or stops sending restarts =====
+ * Hang: ESP-IDF task watchdog, reset on timeout (sdkconfig.defaults:
+ * CONFIG_ESP_TASK_WDT_PANIC=y, CONFIG_ESP_TASK_WDT_TIMEOUT_S=20). Watched:
+ * report, sensors, uplink tasks and both idle tasks (20 s, because one
+ * inference keeps both cores busy for seconds).
+ * No data: nothing sent for NODE_WD_NO_SEND_S -> log the mesh state and
+ * restart. Node: a report accepted by the mesh parent counts. Root: a
+ * datagram sent to the gateway counts (so a root that lost the router
+ * restarts and the mesh can elect another). Each consecutive no-data
+ * restart doubles the limit up to NODE_WD_BACKOFF_MAX_S, so a long router
+ * outage does not reboot the mesh every two minutes; the first data sent
+ * resets it. */
+#define NODE_WD_ENABLED           1
+#define NODE_WD_NO_SEND_S         120   /* > mesh (re)join and root election time */
+#define NODE_WD_BACKOFF_MAX_S     1800
+#define NODE_WD_ROOT_NEEDS_UPLINK 1     /* 0: root restarts only on a hang, never for no data */
 
 /* ===== Tasks: the ONE place for stack sizes, priorities and cores ======
  * Task           Stack   Prio  Core  Owner
@@ -340,4 +369,11 @@ _Static_assert(BLE_LEARN_FORGET_S > BLE_LEARN_STATIONARY_S && BLE_LEARN_FORGET_S
                "a learned fixture must outlive the time it took to learn");
 _Static_assert(CAPTURE_JPEG_QUALITY >= 1 && CAPTURE_JPEG_QUALITY <= 100, "JPEG quality 1..100");
 _Static_assert(CAPTURE_HTTP_TASK_PRIO < REPORT_TASK_PRIO, "picture requests must not delay reports");
+_Static_assert(NODE_WD_NO_SEND_S >= 4 * REPORT_INTERVAL_MS / 1000 && NODE_WD_BACKOFF_MAX_S >= NODE_WD_NO_SEND_S,
+               "no-data limit must cover several report periods; max >= base");
+_Static_assert(CAPTURE_RELAY_MAX_PENDING < MESH_UPSTREAM_STALE_MAX,
+               "picture pieces in flight must stay below the stale-flush threshold");
+_Static_assert(MESH_XON_QSIZE >= 16, "ESP-MESH minimum");
+_Static_assert(MESH_RECOVER_RECONNECT_S < MESH_RECOVER_RESTART_S && MESH_RECOVER_RESTART_S + 20 < NODE_WD_NO_SEND_S,
+               "recovery steps must come before the watchdog reboot");
 _Static_assert(BLE_LEARNED_MAX >= 1 && BLE_LEARNED_MAX <= 255, "learned table size");
