@@ -12,6 +12,7 @@
 #include "capture_http.h"
 #include "capture_relay.h"
 #include "node_watchdog.h"
+#include "panic_button.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_heap_caps.h"
@@ -67,6 +68,12 @@ static void sensor_task(void *arg)
     }
 }
 
+/* panic button press (esp_timer task): wake the report task so PANIC goes out now */
+static void on_panic_press(void)
+{
+    if (s_report_task) xTaskNotifyGive(s_report_task);
+}
+
 static void report_task(void *arg)
 {
     char buf[CONTRACT_A_MAX_LEN + 1];
@@ -75,7 +82,8 @@ static void report_task(void *arg)
     node_watchdog_subscribe();
     for (;;) {
         int jitter = (int)(esp_random() % (2 * REPORT_JITTER_MS + 1)) - REPORT_JITTER_MS;
-        vTaskDelay(pdMS_TO_TICKS(REPORT_INTERVAL_MS + jitter));
+        /* sleep one period, or less when the panic button wakes us: PANIC goes out at once */
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(REPORT_INTERVAL_MS + jitter));
         node_watchdog_feed();
 
         /* R21 no-data watchdog. A role change is a fresh start: a new root
@@ -223,6 +231,10 @@ void app_main(void)
 
     start_task(sensor_task, "sensors", SENSOR_TASK_STACK, SENSOR_TASK_PRIO, &s_sensor_task);
     start_task(report_task, "report", REPORT_TASK_STACK, REPORT_TASK_PRIO, &s_report_task);
+    esp_err_t perr = panic_button_init(on_panic_press);
+    if (perr != ESP_OK && perr != ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGW(TAG, "panic button not started: %s", esp_err_to_name(perr));
+    }
     start_task(serial_json_task, "serial_json", SERIAL_JSON_TASK_STACK, SERIAL_JSON_TASK_PRIO, &s_serial_task);
     ESP_LOGI(TAG, "started %s", mesh_net_node_id());
 }

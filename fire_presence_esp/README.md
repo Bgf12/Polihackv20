@@ -65,6 +65,11 @@ Every report, node to root and root to gateway, is the gateway's room object:
   or failing the key is left out, so the gateway keeps its last state. All
   thresholds and rules are in the Hazards block of `config.h`;
   `HAZARD_ENABLED 0` switches the key off.
+- Panic button: a push button from D8 to GND (no resistor needed, the
+  internal pull-up is used). A press sends `hazard` = `PANIC` at once and
+  for the next `PANIC_HOLD_S` (20) seconds, ahead of FIRE/SMOKE; pressing
+  again restarts the time. Settings in the panic block of `config.h`
+  (`PANIC_ENABLED 0` switches it off).
 - Serial JSON: while vision is unhealthy, `vision_state`, `state_ms` and
   `vision_detail` say which stage it is in, for how long, and why it failed.
 - `temp_c`, `hum_pct`: DHT11 on pin D10, read every 2 s (left out when the

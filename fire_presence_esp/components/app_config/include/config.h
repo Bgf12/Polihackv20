@@ -240,6 +240,18 @@
 #define HAZARD_SMOKE_OFF_MV       1800.0f
 
 /*              enabled               name     sensor key  raise at            clear below */
+/* Panic button: push button from D8 to GND, internal pull-up (press = low).
+ * A press sends hazard PANIC_HAZARD_NAME for PANIC_HOLD_S seconds (a new
+ * press restarts the time); it outranks every HAZARD_RULES entry and goes
+ * out at once (wakes the report task). D8 = GPIO7 = Sense SD-slot SCK: the
+ * SD slot stays empty. */
+#define PANIC_ENABLED             1
+#define PANIC_GPIO                7      /* XIAO D8 */
+#define PANIC_HOLD_S              20     /* how long PANIC is sent after a press */
+#define PANIC_HAZARD_NAME         "PANIC"
+#define PANIC_POLL_MS             20     /* button read period (esp_timer) */
+#define PANIC_DEBOUNCE_SAMPLES    3      /* low this many reads in a row = pressed (60 ms) */
+
 #define HAZARD_RULES(X) \
     X(HAZARD_FIRE_ENABLED,  "FIRE",  "temp_c", HAZARD_FIRE_ON_C,   HAZARD_FIRE_OFF_C) \
     X(HAZARD_SMOKE_ENABLED, "SMOKE", "gas_mv", HAZARD_SMOKE_ON_MV, HAZARD_SMOKE_OFF_MV)
@@ -364,6 +376,12 @@ _Static_assert(SENSOR_GAS_SAMPLES >= 1 && SENSOR_GAS_SAMPLES <= 1024, "gas sampl
     _Static_assert(sizeof(nm) - 1 <= REPORT_HAZARD_MAX, "hazard name " nm " too long");
 HAZARD_RULES(HAZARD_RULE_CHECK)
 _Static_assert(sizeof(HAZARD_SAFE_VALUE) - 1 <= REPORT_HAZARD_MAX, "HAZARD_SAFE_VALUE too long");
+_Static_assert(sizeof(PANIC_HAZARD_NAME) - 1 <= REPORT_HAZARD_MAX, "PANIC_HAZARD_NAME too long");
+_Static_assert(!PANIC_ENABLED || CAM_PIN_FREE(PANIC_GPIO), "panic button pin collides with a camera pin");
+_Static_assert(!PANIC_ENABLED || ((!SENSOR_DHT11_ENABLED || PANIC_GPIO != SENSOR_DHT11_GPIO) &&
+                                  (!SENSOR_GAS_ENABLED || PANIC_GPIO != SENSOR_GAS_GPIO)),
+               "panic button shares a pin with a sensor");
+_Static_assert(PANIC_HOLD_S >= 1 && PANIC_POLL_MS >= 10 && PANIC_DEBOUNCE_SAMPLES >= 1, "panic button timing");
 _Static_assert(MESH_CHANNEL >= 0 && MESH_CHANNEL <= 13, "channel 0 (auto) or 1..13");
 _Static_assert(BLE_LEARN_EMPTY_S > 0 && BLE_LEARN_STATIONARY_S > BLE_EXPIRY_S,
                "learning times: stationary must exceed the BLE TTL");
