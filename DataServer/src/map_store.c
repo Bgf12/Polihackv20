@@ -5,6 +5,7 @@
 #include "map_store.h"
 
 #include "debug_log.h"
+#include "event_log.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -38,7 +39,8 @@ static const char DEFAULT_SVG[] =
 "</g>\n"
 "</svg>\n";
 
-static char         s_buf[MAP_POOL_BUFFERS][MAP_FLOOR_SVG_MAX_BYTES] __attribute__((aligned(32)));
+/* In D2 SRAM (cacheable, CPU only) to keep AXI SRAM free; see linker script. */
+static char         s_buf[MAP_POOL_BUFFERS][MAP_FLOOR_SVG_MAX_BYTES] __attribute__((section(".d2_bss"), aligned(32)));
 static int          s_refs[MAP_POOL_BUFFERS];
 static floor_info_t s_floors[MAX_FLOORS];
 static uint32_t     s_default_crc;
@@ -295,6 +297,7 @@ int map_store_floor_ensure(int number, map_err_t *err)
     update_fallback(f);
     s_generation++;
     log_printf("[map] floor %d \"%s\" registered (slot %d)\r\n", number, f->name, pick);
+    event_log_add(EV_INFO, "floor", EV_NO_ROOM, number, "Floor %d \"%s\" added", number, f->name);
     return pick;
 }
 
@@ -346,6 +349,8 @@ map_err_t map_store_floor_rename(int number, const char *name)
     copy_floor_name(tmp, name);
     if (tmp[0] == '\0') map_store_default_name(number, tmp, sizeof tmp);
     if (strcmp(tmp, f->name) != 0) {
+        event_log_add(EV_INFO, "floor", EV_NO_ROOM, number, "Floor %d renamed from \"%s\" to \"%s\"",
+                      number, f->name, tmp);
         memcpy(f->name, tmp, sizeof f->name);
         update_fallback(f);
         s_generation++;
@@ -363,6 +368,7 @@ map_err_t map_store_floor_remove(int number)
     f->has_custom_map = false;
     s_generation++;
     log_printf("[map] floor %d removed\r\n", number);
+    event_log_add(EV_WARN, "floor", EV_NO_ROOM, number, "Floor %d \"%s\" deleted", number, f->name);
     return MAP_OK;
 }
 
@@ -483,6 +489,8 @@ map_err_t map_store_upload_finish(int *number_out)
     f->svg_crc        = crc32_update(0, s_buf[b], s_up_got);
     f->has_custom_map = true;
     s_generation++;
+    event_log_add(EV_INFO, "map", EV_NO_ROOM, f->number, "New floor plan for \"%s\" (%lu bytes)",
+                  f->name, (unsigned long)f->svg_len);
     log_printf("[map] floor %d \"%s\": new floor plan, %lu bytes, crc %08lx\r\n", f->number,
                f->name, (unsigned long)f->svg_len, (unsigned long)f->svg_crc);
     return MAP_OK;
@@ -499,6 +507,7 @@ map_err_t map_store_reset_default(int number)
         f->svg_crc        = 0;
         s_generation++;
         log_printf("[map] floor %d: reverted to the placeholder plan\r\n", number);
+        event_log_add(EV_INFO, "map", EV_NO_ROOM, number, "Floor plan of \"%s\" removed (placeholder shown)", f->name);
     }
     return MAP_OK;
 }

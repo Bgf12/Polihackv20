@@ -22,7 +22,7 @@
 /* Network addressing                                                        */
 /* ------------------------------------------------------------------------- */
 #ifndef NET_USE_DHCP
-#define NET_USE_DHCP              1            /* 0 = always use the static IP below */
+#define NET_USE_DHCP              0            /* 0 = always use the static IP below; 1 = DHCP, static as fallback */
 #endif
 #ifndef NET_DHCP_TIMEOUT_MS
 #define NET_DHCP_TIMEOUT_MS       10000u       /* fall back to static IP after this */
@@ -30,13 +30,13 @@
 
 /* Fallback / static IPv4 configuration (a.b.c.d written as 4 bytes) */
 #ifndef NET_STATIC_IP
-#define NET_STATIC_IP             192, 168, 1, 200
+#define NET_STATIC_IP             192, 168, 0, 102
 #endif
 #ifndef NET_STATIC_NETMASK
 #define NET_STATIC_NETMASK        255, 255, 255, 0
 #endif
 #ifndef NET_STATIC_GATEWAY
-#define NET_STATIC_GATEWAY        192, 168, 1, 1
+#define NET_STATIC_GATEWAY        192, 168, 0, 1   /* router; only used for traffic leaving the LAN */
 #endif
 
 /* ------------------------------------------------------------------------- */
@@ -76,8 +76,17 @@
 #ifndef ROOM_NODE_ID_MAX
 #define ROOM_NODE_ID_MAX          24           /* string node id ("node-a1b2c3"), bytes */
 #endif
+#ifndef ROOM_RAW_MAX
+#define ROOM_RAW_MAX              320          /* last raw telemetry object kept per room (Properties view) */
+#endif
+#ifndef EVENT_LOG_SIZE
+#define EVENT_LOG_SIZE            200          /* events kept in RAM; the oldest is overwritten */
+#endif
+#ifndef EVENT_LOG_TEXT_MAX
+#define EVENT_LOG_TEXT_MAX        86           /* bytes of text per event */
+#endif
 #ifndef ROOM_STALE_TIMEOUT_MS
-#define ROOM_STALE_TIMEOUT_MS     15000u       /* no update for this long -> stale */
+#define ROOM_STALE_TIMEOUT_MS     60000u       /* no update for this long -> stale */
 #endif
 
 /* ------------------------------------------------------------------------- */
@@ -93,7 +102,7 @@
 #define HTTP_RX_BUF_SIZE          6144         /* max request (headers + body); /api/map streams past this */
 #endif
 #ifndef HTTP_TX_BUF_SIZE
-#define HTTP_TX_BUF_SIZE          18432        /* max buffered response (full /api/status); map + page are streamed */
+#define HTTP_TX_BUF_SIZE          19456        /* max buffered response (full /api/status); map + page are streamed */
 #endif
 #ifndef HTTP_IDLE_TIMEOUT_MS
 #define HTTP_IDLE_TIMEOUT_MS      15000u       /* close idle keep-alive connections */
@@ -160,6 +169,12 @@
 /* ------------------------------------------------------------------------- */
 #ifndef DEBUG_UART_BAUD
 #define DEBUG_UART_BAUD           115200u
+#endif
+#ifndef DEBUG_DUMP_MAX_BYTES
+#define DEBUG_DUMP_MAX_BYTES      600u         /* raw packet bytes printed in ingest debug mode */
+#endif
+#ifndef DEBUG_LONG_PRESS_MS
+#define DEBUG_LONG_PRESS_MS       1500u        /* user button held this long -> room table dump */
 #endif
 #ifndef STATUS_PRINT_INTERVAL_MS
 #define STATUS_PRINT_INTERVAL_MS  10000u       /* periodic one-line status on UART */

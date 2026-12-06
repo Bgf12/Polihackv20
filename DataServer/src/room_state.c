@@ -5,6 +5,7 @@
 #include "room_state.h"
 
 #include "debug_log.h"
+#include "event_log.h"
 #include "json_mini.h"
 #include "map_store.h"
 
@@ -12,9 +13,10 @@
 #include <stdio.h>
 #include <string.h>
 
-static room_t   s_rooms[ROOM_MAX_ROOMS];
+static room_t   s_rooms[ROOM_MAX_ROOMS] __attribute__((section(".d2_bss"))); /* D2 SRAM, CPU only */
 static uint32_t s_change_counter;
 static uint32_t s_layout_counter;
+static bool     s_debug;
 
 _Static_assert(sizeof(room_layout_rec_t) == 80, "room_layout_rec_t is a flash format");
 _Static_assert(ROOM_NAME_MAX <= 32 && ROOM_NODE_ID_MAX <= 24, "layout record fields too small");
@@ -91,6 +93,13 @@ static void copy_name(char *dst, size_t cap, const char *src)
     sanitise_name(dst);
 }
 
+/* Display name of a room's floor, for event texts. */
+static const char *floor_name(const room_t *r)
+{
+    const floor_info_t *f = map_store_floor(r->floor);
+    return f ? f->name : "?";
+}
+
 static room_t *find_room(uint32_t room_id)
 {
     for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
@@ -121,6 +130,8 @@ static room_t *alloc_room(uint32_t now_ms)
     if (victim != NULL) {
         log_printf("[rooms] table full, evicting stale room %lu (%s)\r\n",
                    (unsigned long)victim->room_id, victim->name);
+        event_log_add(EV_WARN, "node", victim->room_id, victim->floor,
+                      "Room table full: silent room \"%s\" removed", victim->name);
     }
     return victim;
 }
@@ -188,12 +199,29 @@ room_upd_result_t room_state_apply(const room_update_t *u, uint32_t source_ip, u
         map_store_floor_ensure(u->floor, NULL) >= 0) {
         r->floor = u->floor;
     }
+    if (u->has_ble) {
+        r->ble_devices = u->ble_count;
+        r->has_ble     = true;
+    }
+    if (u->has_ip) {
+        memcpy(r->node_ip, u->ip, 4);
+        r->has_node_ip = true;
+    }
+    if (u->has_hum) {
+        r->hum_pct = u->hum_pct;
+        r->has_hum = true;
+    }
     if (u->has_temp) {
         r->temp_c   = u->temp_c;
         r->has_temp = true;
     }
+    /* people_count (camera) is the reference. ble_count is only used for
+     * nodes that have never sent people_count, e.g. nodes without a camera. */
     if (u->has_people) {
-        r->people_count = u->people_count;
+        r->people_count   = u->people_count;
+        r->people_counted = true;
+    } else if (u->has_ble && !r->people_counted) {
+        r->people_count = u->ble_count;
     }
     if (u->has_hazard) {
         normalise_hazard(u->hazard, r->hazard, sizeof r->hazard);
@@ -213,19 +241,35 @@ room_upd_result_t room_state_apply(const room_update_t *u, uint32_t source_ip, u
         if (hazard_active(r)) {
             log_printf("[ALERT] room %lu \"%s\": %s (people=%u)\r\n",
                        (unsigned long)r->room_id, r->name, r->hazard, r->people_count);
+            if (strcmp(old_hazard, "NONE") == 0) {
+                event_log_add(EV_ALERT, "hazard", r->room_id, r->floor, "%s in \"%s\" (%s), %u people",
+                              r->hazard, r->name, floor_name(r), r->people_count);
+            } else {
+                event_log_add(EV_ALERT, "hazard", r->room_id, r->floor, "%s in \"%s\" (%s), was %s",
+                              r->hazard, r->name, floor_name(r), old_hazard);
+            }
         } else {
             log_printf("[clear] room %lu \"%s\": hazard cleared (was %s)\r\n",
                        (unsigned long)r->room_id, r->name, old_hazard);
+            event_log_add(EV_INFO, "clear", r->room_id, r->floor, "%s cleared in \"%s\" (%s)",
+                          old_hazard, r->name, floor_name(r));
         }
     }
     if (is_new) {
         log_printf("[rooms] new room %lu \"%s\" people=%u hazard=%s\r\n",
                    (unsigned long)r->room_id, r->name, r->people_count, r->hazard);
+        event_log_add(EV_INFO, "node", r->room_id, r->floor, "New node %s appeared on %s",
+                      r->node_id[0] ? r->node_id : r->name, floor_name(r));
     } else if (!was_reported) {
         log_printf("[rooms] placed room %lu \"%s\" first report people=%u hazard=%s\r\n",
                    (unsigned long)r->room_id, r->name, r->people_count, r->hazard);
+        event_log_add(EV_INFO, "node", r->room_id, r->floor, "\"%s\" reported for the first time", r->name);
     } else if (was_stale && !r->stale) {
         log_printf("[rooms] room %lu back online\r\n", (unsigned long)r->room_id);
+        event_log_add(EV_INFO, "online", r->room_id, r->floor, "\"%s\" is back online", r->name);
+    } else if (!was_stale && r->stale) {   /* the node itself sent "online":false */
+        event_log_add(EV_WARN, "stale", r->room_id, r->floor, "\"%s\" reported offline%s%s", r->name,
+                      hazard_active(r) ? ", last hazard kept: " : "", hazard_active(r) ? r->hazard : "");
     }
     s_change_counter++;
 
@@ -313,7 +357,15 @@ static void set_temp(const jm_value_t *v, room_update_t *u)
     }
 }
 
-/* "sensors":{"temp_c":21.4,...}: unknown sensors are ignored. */
+static void set_hum(const jm_value_t *v, room_update_t *u)
+{
+    if (v->type == JM_NUMBER && v->numf >= 0.0 && v->numf <= 100.0) {
+        u->hum_pct = (float)v->numf;
+        u->has_hum = true;
+    }
+}
+
+/* "sensors":{"temp_c":21.4,"hum_pct":33,...}: unknown sensors are ignored. */
 static void parse_sensors(const char *obj, size_t len, room_update_t *u)
 {
     jm_iter_t  it;
@@ -324,8 +376,60 @@ static void parse_sensors(const char *obj, size_t len, room_update_t *u)
     while (jm_obj_next(&it, key, sizeof key, &v, sval, sizeof sval)) {
         if (strcmp(key, "temp_c") == 0) {
             set_temp(&v, u);
+        } else if (strcmp(key, "hum_pct") == 0) {
+            set_hum(&v, u);
         }
     }
+}
+
+/* "21.40" style without printf %f (newlib float printf would pull in malloc). */
+static void fmt_temp(char *out, size_t cap, float v)
+{
+    int32_t c = (int32_t)(v * 100.0f + (v < 0.0f ? -0.5f : 0.5f));
+    int32_t a = c < 0 ? -c : c;
+    snprintf(out, cap, "%s%ld.%02ld", c < 0 ? "-" : "", (long)(a / 100), (long)(a % 100));
+}
+
+/* Ingest debug: what the gateway understood from one telemetry object, and
+ * what the room looks like afterwards. */
+static void debug_update(const room_update_t *u, const char *err)
+{
+    char t[16] = "-", hm[16] = "-", fl[8] = "-", pc[8] = "-", ble[8] = "-";
+    if (u->has_temp)   fmt_temp(t, sizeof t, u->temp_c);
+    if (u->has_hum)    fmt_temp(hm, sizeof hm, u->hum_pct);
+    if (u->has_floor)  snprintf(fl, sizeof fl, "%d", u->floor);
+    if (u->has_people) snprintf(pc, sizeof pc, "%u", u->people_count);
+    if (u->has_ble)    snprintf(ble, sizeof ble, "%u", u->ble_count);
+    log_printf("[dbg]   parsed id=%s room_id=%lu people_count=%s ble_count=%s temp_c=%s hum_pct=%s floor=%s"
+               " hazard=%s name=%s%s%s -> %s\r\n",
+               u->node_id[0] ? u->node_id : "(numeric)", (unsigned long)u->room_id, pc, ble, t, hm, fl,
+               u->has_hazard ? u->hazard : "-", u->has_name ? "\"" : "-",
+               u->has_name ? u->name : "", u->has_name ? "\"" : "",
+               err ? err : "OK");
+    if (err != NULL) return;
+    const room_t *r = find_room(u->room_id);
+    if (r != NULL) {
+        log_printf("[dbg]   room now: \"%s\" floor %d people %u%s hazard %s%s%s\r\n",
+                   r->name, r->floor, r->people_count,
+                   r->people_counted ? " (camera)" : " (BLE)", r->hazard,
+                   (u->has_floor && r->floor != u->floor) ? " [floor from node ignored: set by app]" : "",
+                   (u->has_name && r->name_locked) ? " [name from node ignored: set by app]" : "");
+    }
+}
+
+/* "192.168.1.50" -> 4 bytes; false if not a dotted-quad IPv4 address. */
+static bool parse_ipv4(const char *s, uint8_t out[4])
+{
+    for (int i = 0; i < 4; i++) {
+        int v = 0, d = 0;
+        while (*s >= '0' && *s <= '9' && d < 3) {
+            v = v * 10 + (*s++ - '0');
+            d++;
+        }
+        if (d == 0 || v > 255 || (i < 3 ? *s++ != '.' : *s != '\0')) return false;
+        out[i] = (uint8_t)v;
+    }
+    return true;
 }
 
 /* Context for the JSON record callback. */
@@ -363,6 +467,8 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
             parse_sensors(v.raw, v.raw_len, &u);
         } else if (strcmp(key, "temp_c") == 0) {   /* flat alias of sensors.temp_c */
             set_temp(&v, &u);
+        } else if (strcmp(key, "hum_pct") == 0) {  /* flat alias of sensors.hum_pct */
+            set_hum(&v, &u);
         } else if (strcmp(key, "room_name") == 0 || strcmp(key, "name") == 0) {
             if (v.type == JM_STRING) {
                 snprintf(u.name, sizeof u.name, "%s", sval);
@@ -381,8 +487,13 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
                 int64_t pc = v.num;
                 if (pc < 0) pc = 0;
                 if (pc > 65535) pc = 65535;
-                u.people_count = (uint16_t)pc;
-                u.has_people   = true;
+                if (key[0] == 'b') {          /* ble_count */
+                    u.ble_count = (uint16_t)pc;
+                    u.has_ble   = true;
+                } else {                      /* people_count / people (camera) */
+                    u.people_count = (uint16_t)pc;
+                    u.has_people   = true;
+                }
             }
         } else if (strcmp(key, "hazard") == 0) {
             if (v.type == JM_STRING) {
@@ -402,20 +513,27 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
                 u.floor     = (int8_t)v.num;
                 u.has_floor = true;
             }
+        } else if (strcmp(key, "ip") == 0) {   /* node's own address (mesh: differs from sender) */
+            if (v.type == JM_STRING && parse_ipv4(sval, u.ip)) {
+                u.has_ip = true;
+            }
         }
         /* unknown keys are ignored (forward compatible) */
     }
     if (it.error) {
         ctx->rejected++;
         ctx->err = "malformed object";
+        if (s_debug) log_printf("[dbg]   object REJECTED: malformed object\r\n");
         return true;
     }
     if (!has_id) {
         ctx->rejected++;
         ctx->err = bad_id ? "invalid id" : "missing room_id";
+        if (s_debug) log_printf("[dbg]   object REJECTED: %s\r\n", ctx->err);
         return true;
     }
-    switch (room_state_apply(&u, ctx->source_ip, ctx->now_ms)) {
+    room_upd_result_t res = room_state_apply(&u, ctx->source_ip, ctx->now_ms);
+    switch (res) {
     case ROOM_UPD_OK:
         ctx->accepted++;
         break;
@@ -427,6 +545,20 @@ static bool ingest_object_cb(const char *obj, size_t len, void *vctx)
         ctx->rejected++;
         ctx->err = "invalid";
         break;
+    }
+    if (res == ROOM_UPD_OK) {
+        /* keep the object as received, for the Properties view */
+        room_t *r = find_room(u.room_id);
+        if (r != NULL) {
+            size_t n = len < ROOM_RAW_MAX ? len : ROOM_RAW_MAX;
+            memcpy(r->last_raw, obj, n);
+            r->last_raw[n]  = '\0';
+            r->last_raw_len = (uint16_t)(len > 65535u ? 65535u : len);
+            r->last_raw_ms  = ctx->now_ms;
+        }
+    }
+    if (s_debug) {
+        debug_update(&u, res == ROOM_UPD_OK ? NULL : ctx->err);
     }
     return true;
 }
@@ -492,6 +624,8 @@ room_upd_result_t room_state_set_location(const room_location_t *loc, uint32_t n
         r->stale  = true;
         log_printf("[rooms] room %lu created from the map (waiting for its node)\r\n",
                    (unsigned long)loc->room_id);
+        event_log_add(EV_INFO, "layout", loc->room_id, EV_NO_FLOOR, "Room %s added from the app (waiting for its node)",
+                      loc->node_id[0] ? loc->node_id : r->name);
     }
     if (loc->node_id[0] != '\0' && r->node_id[0] == '\0') {
         snprintf(r->node_id, sizeof r->node_id, "%s", loc->node_id);
@@ -500,15 +634,28 @@ room_upd_result_t room_state_set_location(const room_location_t *loc, uint32_t n
         }
     }
     if (loc->has_name && loc->name[0] != '\0') {
+        char old[ROOM_NAME_MAX + 1];
+        memcpy(old, r->name, sizeof old);
         copy_name(r->name, sizeof r->name, loc->name);
+        if (strcmp(old, r->name) != 0) {
+            event_log_add(EV_INFO, "layout", r->room_id, r->floor, "Renamed \"%s\" to \"%s\"", old, r->name);
+        }
         r->name_locked  = true;
         r->name_default = false;
     }
     if (loc->has_floor) {
+        if (r->floor != loc->floor) {
+            const floor_info_t *nf = map_store_floor(loc->floor);
+            event_log_add(EV_INFO, "layout", r->room_id, loc->floor, "\"%s\" moved from %s to %s",
+                          r->name, floor_name(r), nf ? nf->name : "?");
+        }
         r->floor        = loc->floor;
         r->floor_locked = true;
     }
     if (loc->clear_xy) {
+        if (r->has_coords) {
+            event_log_add(EV_INFO, "layout", r->room_id, r->floor, "\"%s\" taken off the map", r->name);
+        }
         r->has_coords = false;
         r->x = r->y = 0.0f;
     } else if (loc->has_xy) {
@@ -745,6 +892,13 @@ void room_state_tick(uint32_t now_ms)
                            r->online ? "timeout" : "reported offline",
                            (unsigned long)age_ms(r, now_ms),
                            hazard_active(r) ? " - last known hazard kept!" : "");
+                if (r->online) {   /* "online":false was already logged when it arrived */
+                    event_log_add(hazard_active(r) ? EV_ALERT : EV_WARN, "stale", r->room_id, r->floor,
+                                  "\"%s\" went silent (no report for %lu s)%s%s", r->name,
+                                  (unsigned long)(age_ms(r, now_ms) / 1000u),
+                                  hazard_active(r) ? ", last hazard kept: " : "",
+                                  hazard_active(r) ? r->hazard : "");
+                }
             }
         }
     }
@@ -760,12 +914,57 @@ bool room_state_remove(uint32_t room_id)
         if (is_configured(r)) {
             s_layout_counter++;
         }
+        event_log_add(EV_WARN, "removed", r->room_id, r->floor, "Room \"%s\" deleted%s%s", r->name,
+                      hazard_active(r) ? ", its alarm was cleared: " : "", hazard_active(r) ? r->hazard : "");
         memset(r, 0, sizeof *r);
         s_change_counter++;
         ok = true;
     }
     ROOM_STATE_UNLOCK();
     return ok;
+}
+
+int room_state_remove_all(bool keep_layout, int *kept)
+{
+    int removed = 0, k = 0;
+    ROOM_STATE_LOCK();
+    for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
+        room_t *r = &s_rooms[i];
+        if (!r->in_use) {
+            continue;
+        }
+        if (keep_layout && is_configured(r)) {
+            /* keep id, node id, name, floor, x/y; drop everything the node sent */
+            room_t keep = *r;
+            uint32_t now = r->last_seen_ms;
+            init_room(r, keep.room_id, now);
+            memcpy(r->node_id, keep.node_id, sizeof r->node_id);
+            memcpy(r->name, keep.name, sizeof r->name);
+            r->name_locked  = keep.name_locked;
+            r->name_default = keep.name_default;
+            r->floor        = keep.floor;
+            r->floor_locked = keep.floor_locked;
+            r->x            = keep.x;
+            r->y            = keep.y;
+            r->has_coords   = keep.has_coords;
+            r->online       = false;   /* stale / "waiting for node" until it reports */
+            r->stale        = true;
+            k++;
+            continue;
+        }
+        if (is_configured(r)) {
+            s_layout_counter++;        /* placements change: save to flash */
+        }
+        memset(r, 0, sizeof *r);
+        removed++;
+    }
+    s_change_counter++;
+    ROOM_STATE_UNLOCK();
+    if (kept) *kept = k;
+    log_printf("[rooms] flush: %d room(s) removed, %d placed/named room(s) kept\r\n", removed, k);
+    event_log_add(EV_WARN, "removed", EV_NO_ROOM, EV_NO_FLOOR,
+                  "All nodes flushed: %d removed, %d placed/named kept (live data and alarms cleared)", removed, k);
+    return removed;
 }
 
 void room_state_floor_totals(int floor, uint32_t now_ms, building_totals_t *t)
@@ -839,6 +1038,36 @@ const char *room_state_building_status(const building_totals_t *t)
 uint32_t room_state_change_counter(void)
 {
     return s_change_counter;
+}
+
+void room_state_set_debug(bool on)
+{
+    s_debug = on;
+}
+
+void room_state_debug_dump(uint32_t now_ms)
+{
+    building_totals_t t;
+    room_state_totals(now_ms, &t);
+    log_printf("[dbg] ===== room table: %lu room(s), %lu people, %s =====\r\n",
+               (unsigned long)t.rooms, (unsigned long)t.total_people, t.status);
+    for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
+        const room_t *r = &s_rooms[i];
+        if (!r->in_use) continue;
+        char tmp[16] = "-", hum[16] = "-", ble[8] = "-";
+        if (r->has_ble) snprintf(ble, sizeof ble, "%u", r->ble_devices);
+        const uint8_t *ip = (const uint8_t *)&r->source_ip; /* network byte order */
+        if (r->has_temp) fmt_temp(tmp, sizeof tmp, r->temp_c);
+        if (r->has_hum)  fmt_temp(hum, sizeof hum, r->hum_pct);
+        log_printf("[dbg] %-12s room %-9lu \"%s\" fl %d people %u%s ble %s temp %s hum %s%% hazard %s %s"
+                   " seen %lu ms ago from %u.%u.%u.%u, %lu updates%s\r\n",
+                   r->node_id[0] ? r->node_id : "(numeric)", (unsigned long)r->room_id, r->name,
+                   r->floor, r->people_count, r->people_counted ? "(cam)" : "(ble)", ble, tmp, hum, r->hazard,
+                   hazard_active(r) ? "BLOCKED" : (compute_stale(r, now_ms) ? "STALE" : "SAFE"),
+                   (unsigned long)age_ms(r, now_ms), ip[0], ip[1], ip[2], ip[3],
+                   (unsigned long)r->update_count, r->reported ? "" : " (never reported)");
+    }
+    log_printf("[dbg] ===== end of room table =====\r\n");
 }
 
 const room_t *room_state_get_table(size_t *count)
@@ -939,11 +1168,23 @@ static void jw_room(jw_t *w, const room_t *r, uint32_t now_ms)
     } else {
         jw_printf(w, "null");
     }
+    jw_printf(w, ",\"has_temp\":%s,\"hum_pct\":", r->has_temp ? "true" : "false");
+    if (r->has_hum) {
+        jw_coord(w, r->hum_pct);
+    } else {
+        jw_printf(w, "null");
+    }
+    jw_printf(w, ",\"has_hum\":%s,\"ble_devices\":", r->has_hum ? "true" : "false");
+    if (r->has_ble) {
+        jw_printf(w, "%u", r->ble_devices);
+    } else {
+        jw_printf(w, "null");
+    }
     jw_printf(w,
-              ",\"has_temp\":%s,\"people_count\":%u,\"hazard\":\"%s\",\"stale\":%s,\"online\":%s,"
+              ",\"people_count\":%u,\"hazard\":\"%s\",\"stale\":%s,\"online\":%s,"
               "\"state\":\"%s\",\"last_seen_ago_ms\":%lu,\"hazard_for_ms\":%lu,"
               "\"updates\":%lu,\"reported\":%s,\"x\":",
-              r->has_temp ? "true" : "false", r->people_count, r->hazard, stale ? "true" : "false",
+              r->people_count, r->hazard, stale ? "true" : "false",
               r->online ? "true" : "false", state,
               (unsigned long)age_ms(r, now_ms),
               haz ? (unsigned long)(now_ms - r->hazard_since_ms) : 0ul,
@@ -969,6 +1210,91 @@ int room_state_room_json(uint32_t room_id, char *buf, size_t cap, uint32_t now_m
     const room_t *r = find_room(room_id);
     if (r != NULL) {
         jw_room(&w, r, now_ms);
+    }
+    ROOM_STATE_UNLOCK();
+    return (r == NULL || w.overflow) ? -1 : (int)w.len;
+}
+
+int room_state_room_detail_json(uint32_t room_id, char *buf, size_t cap, uint32_t now_ms)
+{
+    jw_t w = {.buf = buf, .cap = cap};
+    if (cap == 0) {
+        return -1;
+    }
+    buf[0] = '\0';
+    ROOM_STATE_LOCK();
+    const room_t *r = find_room(room_id);
+    if (r != NULL) {
+        const uint8_t *ip = (const uint8_t *)&r->source_ip; /* network byte order */
+        jw_printf(&w, "{\"room\":");
+        jw_room(&w, r, now_ms);
+        jw_printf(&w,
+                  ",\"internal\":{\"people_source\":\"%s\",\"name_locked\":%s,\"name_default\":%s,"
+                  "\"floor_locked\":%s,\"source_ip\":",
+                  r->people_counted ? "people_count (camera)" : (r->has_ble ? "ble_count" : "none"),
+                  r->name_locked ? "true" : "false", r->name_default ? "true" : "false",
+                  r->floor_locked ? "true" : "false");
+        if (r->source_ip != 0u) {
+            jw_printf(&w, "\"%u.%u.%u.%u\"", ip[0], ip[1], ip[2], ip[3]);
+        } else {
+            jw_printf(&w, "null");
+        }
+        /* camera snapshot: GET http://<node>/capture. The node's own "ip"
+         * wins; otherwise the packet's sender (correct unless a mesh root
+         * forwards for it). */
+        const uint8_t *cip = r->has_node_ip ? r->node_ip : (r->source_ip ? ip : NULL);
+        jw_printf(&w, ",\"node_ip\":");
+        if (r->has_node_ip) {
+            jw_printf(&w, "\"%u.%u.%u.%u\"", r->node_ip[0], r->node_ip[1], r->node_ip[2], r->node_ip[3]);
+        } else {
+            jw_printf(&w, "null");
+        }
+        jw_printf(&w, ",\"capture_url\":");
+        if (cip != NULL) {
+            /* ?id= tells the receiving ESP (e.g. the mesh root) which node's
+             * camera to answer with. Node ids are printable ASCII; anything
+             * outside [A-Za-z0-9-._~] is percent-encoded. */
+            char q[3 * ROOM_NODE_ID_MAX + 1];
+            if (r->node_id[0] != '\0') {
+                size_t k = 0;
+                for (const char *s = r->node_id; *s != '\0' && k + 3 < sizeof q; s++) {
+                    unsigned char ch = (unsigned char)*s;
+                    if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
+                        ch == '-' || ch == '.' || ch == '_' || ch == '~') {
+                        q[k++] = (char)ch;
+                    } else {
+                        k += (size_t)snprintf(q + k, sizeof q - k, "%%%02X", ch);
+                    }
+                }
+                q[k] = '\0';
+            } else {
+                snprintf(q, sizeof q, "%lu", (unsigned long)r->room_id); /* legacy numeric node */
+            }
+            jw_printf(&w, "\"http://%u.%u.%u.%u/capture?id=%s\"", cip[0], cip[1], cip[2], cip[3], q);
+        } else {
+            jw_printf(&w, "null");
+        }
+        jw_printf(&w, ",\"first_seen_ago_ms\":%lu},\"last_packet\":",
+                  (unsigned long)(now_ms - r->first_seen_ms));
+        if (r->last_raw_len == 0) {
+            jw_printf(&w, "null,\"last_packet_bytes\":0,\"last_packet_ago_ms\":null}");
+        } else {
+            /* The object passed the JSON parser, so it is embedded verbatim;
+             * if it was longer than ROOM_RAW_MAX it is sent as a (cut) string. */
+            bool cut = r->last_raw_len > ROOM_RAW_MAX;
+            for (const char *q = r->last_raw; *q != '\0' && !cut; q++) {
+                unsigned char ch = (unsigned char)*q;
+                cut = ch < 0x20u && ch != '\t' && ch != '\n' && ch != '\r'; /* not embeddable */
+            }
+            if (cut) {
+                jw_string(&w, r->last_raw);
+            } else {
+                jw_printf(&w, "%s", r->last_raw);
+            }
+            jw_printf(&w, ",\"last_packet_bytes\":%u,\"last_packet_truncated\":%s,\"last_packet_ago_ms\":%lu}",
+                      (unsigned)r->last_raw_len, cut ? "true" : "false",
+                      (unsigned long)(now_ms - r->last_raw_ms));
+        }
     }
     ROOM_STATE_UNLOCK();
     return (r == NULL || w.overflow) ? -1 : (int)w.len;

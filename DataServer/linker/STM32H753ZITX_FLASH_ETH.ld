@@ -189,6 +189,33 @@ SECTIONS
   ASSERT(__eth_desc_end <= 0x30000400, "ETH descriptors exceed the 1KB Device MPU region")
   ASSERT(__eth_buf_end <= 0x30008000, "ETH buffers exceed the 32KB non-cacheable MPU region")
 
+  /* ---- CPU-only buffers outside AXI SRAM (zeroed in main(), NOLOAD) --- */
+  /* D2 SRAM above the 32 KB non-cacheable ETH window: normal cacheable
+   * memory (default memory map). Floor-plan SVG pool + room table.
+   * Never give these to a DMA. */
+  .d2_bss ORIGIN(RAM_D2) + 0x8000 (NOLOAD) :
+  {
+    . = ALIGN(32);
+    __d2_bss_start = .;
+    *(.d2_bss)
+    *(.d2_bss*)
+    . = ALIGN(32);
+    __d2_bss_end = .;
+  } >RAM_D2
+
+  /* DTCM: fastest RAM for the CPU, not reachable by any DMA. LwIP heap +
+   * pools (the ETH driver copies TX data into .eth_buffers and receives
+   * into its own pool there), debug log ring, HTTP response scratch. */
+  .dtcm_bss (NOLOAD) :
+  {
+    . = ALIGN(32);
+    __dtcm_bss_start = .;
+    *(.dtcm_bss)
+    *(.dtcm_bss*)
+    . = ALIGN(32);
+    __dtcm_bss_end = .;
+  } >DTCMRAM
+
   /* User_heap_stack section, used to check that there is enough RAM left */
   ._user_heap_stack :
   {

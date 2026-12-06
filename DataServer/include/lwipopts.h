@@ -86,8 +86,17 @@
 #define CHECKSUM_CHECK_ICMP             0
 
 /* ---- Stats / debug ----------------------------------------------------- */
-#define LWIP_STATS                      0
+#define LWIP_STATS                      1   /* heap/pool high-water marks for /api/info */
+#define MEM_STATS                       1
+#define MEMP_STATS                      1
+#define SYS_STATS                       0
 #define LWIP_STATS_DISPLAY              0
 /* #define LWIP_DEBUG */
+
+/* LwIP heap and memp pools live in DTCM (see linker script .dtcm_bss): the
+ * Ethernet DMA never touches them (RX uses the driver's pool in D2 SRAM, TX
+ * is copied into the D2 TX buffers). */
+#define LWIP_DECLARE_MEMORY_ALIGNED(variable_name, size) \
+    u8_t variable_name[LWIP_MEM_ALIGN_BUFFER(size)] __attribute__((section(".dtcm_bss")))
 
 #endif /* LWIPOPTS_H */

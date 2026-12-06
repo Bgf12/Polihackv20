@@ -26,7 +26,8 @@
  *    room is drawn on; x / y are in that floor SVG's viewBox user units;
  *    has_coords=false until the app places the room.
  *  - A node may announce an initial "floor" in telemetry; it is used only
- *    until the app assigns a floor (floor_locked).
+ *    until the app assigns a floor (floor_locked). Telemetry never moves or
+ *    clears a position: positions are kept in RAM and saved to flash.
  *  - A name set by the app (name_locked) wins over room_name in telemetry.
  *  - The app may place a room before its node has ever reported
  *    (reported=false): the entry is kept and shows as stale/UNKNOWN until
@@ -54,7 +55,8 @@ typedef struct {
     bool     in_use;
     uint32_t room_id;
     char     name[ROOM_NAME_MAX + 1];
-    uint16_t people_count;
+    uint16_t people_count;                /* camera count; BLE count if the node has no camera */
+    bool     people_counted;              /* node has sent people_count (camera): ble_count no longer used */
     char     hazard[ROOM_HAZARD_MAX + 1]; /* upper-case, "NONE" when clear */
     bool     online;                      /* as reported by the node */
     bool     stale;                       /* computed by room_state_tick() */
@@ -63,6 +65,8 @@ typedef struct {
     uint32_t hazard_since_ms;
     uint32_t update_count;
     uint32_t source_ip;                   /* network byte order, 0 = unknown */
+    uint8_t  node_ip[4];                  /* "ip" reported by the node (camera /capture) */
+    bool     has_node_ip;
     /* --- map layout (owned by the phone app) --- */
     float    x, y;                        /* SVG viewBox units */
     bool     has_coords;
@@ -73,6 +77,14 @@ typedef struct {
     char     node_id[ROOM_NODE_ID_MAX + 1]; /* "" for legacy numeric nodes */
     float    temp_c;                      /* sensors.temp_c */
     bool     has_temp;
+    float    hum_pct;                     /* sensors.hum_pct, relative humidity % */
+    bool     has_hum;
+    uint16_t ble_devices;                 /* raw ble_count as sent by the node */
+    bool     has_ble;
+    /* --- last telemetry object exactly as received (Properties view) --- */
+    char     last_raw[ROOM_RAW_MAX + 1];
+    uint16_t last_raw_len;                /* bytes received (may exceed what is kept) */
+    uint32_t last_raw_ms;
     /* --- floor --- */
     int8_t   floor;                       /* floor number, default 0 */
     bool     floor_locked;                /* floor set by the app */
@@ -131,10 +143,14 @@ typedef struct {
 typedef struct {
     uint32_t room_id;
     char     node_id[ROOM_NODE_ID_MAX + 1]; /* "" if the node sent a numeric id */
-    bool     has_name, has_people, has_hazard, has_online, has_temp, has_floor;
+    bool     has_name, has_people, has_ble, has_hazard, has_online, has_temp, has_hum, has_floor;
+    float    hum_pct;
     int8_t   floor;                       /* optional initial floor from the node */
+    bool     has_ip;                      /* optional own IPv4 ("ip"), for /capture */
+    uint8_t  ip[4];
     char     name[ROOM_NAME_MAX + 1];
-    uint16_t people_count;                /* people_count, or ble_count */
+    uint16_t people_count;                /* people_count / people (camera count) */
+    uint16_t ble_count;                   /* BLE devices seen: fallback occupancy */
     char     hazard[ROOM_HAZARD_MAX + 1];
     bool     online;
     float    temp_c;
@@ -198,6 +214,13 @@ void room_state_location_json(const char *json, size_t len, uint32_t default_id,
 /** Serialize one room as a JSON object. @return length, or -1 (unknown / too small). */
 int  room_state_room_json(uint32_t room_id, char *buf, size_t cap, uint32_t now_ms);
 
+/**
+ * Everything known about one room for GET /api/rooms/<id>: the room object,
+ * internal flags, and the last telemetry object exactly as the node sent it.
+ * @return length, or -1 (unknown room / too small).
+ */
+int  room_state_room_detail_json(uint32_t room_id, char *buf, size_t cap, uint32_t now_ms);
+
 /** Incremented whenever app-owned layout data (coords, locked names) changes. */
 uint32_t room_state_layout_counter(void);
 
@@ -212,6 +235,14 @@ void room_state_tick(uint32_t now_ms);
 
 /** Remove a room (returns false if unknown). */
 bool room_state_remove(uint32_t room_id);
+
+/**
+ * Remove every room. keep_layout = true keeps rooms the app placed, named or
+ * assigned a floor (only their live sensor data is cleared: they show as
+ * "waiting for node" until it reports again).
+ * @return rooms removed; *kept = rooms kept (may be NULL).
+ */
+int  room_state_remove_all(bool keep_layout, int *kept);
 
 /** Building-wide aggregate. */
 void room_state_totals(uint32_t now_ms, building_totals_t *out);
@@ -247,6 +278,12 @@ int room_state_floors_json(char *buf, size_t cap, uint32_t now_ms);
 
 /** One floor summary object. @return length, or -1 (unknown floor / too small). */
 int room_state_floor_json(int floor, char *buf, size_t cap, uint32_t now_ms);
+
+/** Ingest debug mode (user button): log every decoded telemetry object. */
+void room_state_set_debug(bool on);
+
+/** Print the whole room table to the debug UART. */
+void room_state_debug_dump(uint32_t now_ms);
 
 /** Read-only access for debug printing. */
 const room_t *room_state_get_table(size_t *count);

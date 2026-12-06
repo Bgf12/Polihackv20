@@ -12,7 +12,9 @@
 #include "debug_log.h"
 #include "ethernetif.h"
 #include "json_mini.h"
+#include "event_log.h"
 #include "map_store.h"
+#include "mem_stats.h"
 #include "persist.h"
 #include "room_state.h"
 #include "web_page.h"
@@ -52,6 +54,7 @@ static uint32_t      s_dhcp_t0;
 static uint32_t      s_printed_ip;
 static char          s_ip_str[16] = "0.0.0.0";
 static uint32_t      s_ingest_count;
+static bool          s_ingest_debug;
 
 static void update_ip_str(void)
 {
@@ -100,6 +103,7 @@ static void addressing_poll(uint32_t now)
         s_printed_ip = 0;
         update_ip_str();
         log_printf("[net] waiting for Ethernet link...\r\n");
+        event_log_add(EV_WARN, "network", EV_NO_ROOM, EV_NO_FLOOR, "Ethernet link lost");
         return;
     }
 
@@ -146,6 +150,7 @@ static void addressing_poll(uint32_t now)
         s_printed_ip = ip;
         update_ip_str();
         print_banner();
+        event_log_add(EV_INFO, "network", EV_NO_ROOM, EV_NO_FLOOR, "Online at %s (%s)", s_ip_str, s_addr_mode);
 #if ENABLE_MDNS
         mdns_resp_announce(&s_netif);
 #endif
@@ -160,6 +165,31 @@ const char *net_server_ip_str(void)    { return s_ip_str; }
 const char *net_server_addr_mode(void) { return s_addr_mode; }
 bool        net_server_link_up(void)   { return netif_is_link_up(&s_netif); }
 uint32_t    net_server_ingest_count(void) { return s_ingest_count; }
+void        net_server_set_ingest_debug(bool on) { s_ingest_debug = on; }
+bool        net_server_ingest_debug(void) { return s_ingest_debug; }
+
+/* Ingest debug: raw packet as received (control characters shown as '.'). */
+static void debug_packet(const char *via, const ip_addr_t *from, u16_t port, const char *data, size_t len)
+{
+    static char line[DEBUG_DUMP_MAX_BYTES + 1];
+    size_t n = len < DEBUG_DUMP_MAX_BYTES ? len : DEBUG_DUMP_MAX_BYTES;
+    for (size_t i = 0; i < n; i++) {
+        unsigned char ch = (unsigned char)data[i];
+        line[i] = (ch < 0x20u || ch == 0x7Fu) ? '.' : (char)ch;
+    }
+    line[n] = '\0';
+    log_printf("[dbg] %lu ms %s from %s:%u, %u bytes: %s%s\r\n", (unsigned long)HAL_GetTick(), via,
+               ipaddr_ntoa(from), (unsigned)port, (unsigned)len, line, n < len ? " ...(cut)" : "");
+}
+
+static void debug_result(int n, const char *err)
+{
+    if (n > 0) {
+        log_printf("[dbg]   => accepted %d object(s)%s%s\r\n", n, err ? ", last error: " : "", err ? err : "");
+    } else {
+        log_printf("[dbg]   => REJECTED: %s\r\n", err ? err : "invalid");
+    }
+}
 
 /* Gateway identity JSON (used by /api/info and the discovery beacon). */
 static int info_json(char *buf, size_t cap, uint32_t now)
@@ -207,11 +237,17 @@ static void udp_ingest_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p,
     pbuf_free(p);
 
     const char *err = NULL;
+    if (s_ingest_debug) {
+        debug_packet("UDP", addr, port, s_udp_buf, len);
+    }
     int n = room_state_ingest_json(s_udp_buf, len, ip4_addr_get_u32(ip_2_ip4(addr)),
                                    HAL_GetTick(), &err);
+    if (s_ingest_debug) {
+        debug_result(n, err);
+    }
     if (n > 0) {
         s_ingest_count += (uint32_t)n;
-    } else {
+    } else if (!s_ingest_debug) {
         log_printf("[udp] rejected packet from %s:%u: %s\r\n",
                    ipaddr_ntoa(addr), port, err ? err : "?");
     }
@@ -301,7 +337,7 @@ typedef struct {
 } http_conn_t;
 
 static http_conn_t     s_conns[HTTP_MAX_CONNS];
-static char            s_body[HTTP_TX_BUF_SIZE]; /* scratch for response bodies */
+static char            s_body[HTTP_TX_BUF_SIZE] __attribute__((section(".dtcm_bss"))); /* scratch for response bodies */
 static struct tcp_pcb *s_http_listen;
 /* Set when http_close() had to tcp_abort() a pcb: LwIP requires the callback
  * that is currently running for that pcb to return ERR_ABRT. */
@@ -368,6 +404,7 @@ static int tcp_queue(http_conn_t *c, const char *data, size_t len, size_t *off, 
  * LwIP as far as it will take it. */
 static void http_send(http_conn_t *c)
 {
+    mem_stats_note_tx(c->tx_len);
     int r = tcp_queue(c, c->tx, c->tx_len, &c->tx_off, c->streaming);
     if (r == 0 && c->streaming) {
         r = tcp_queue(c, c->view.data, c->view.len, &c->stream_off, false);
@@ -480,9 +517,10 @@ static const char *status_extra(int floor_filter)
     const floor_info_t *f = map_store_floor(fl);
     snprintf(buf, sizeof buf,
              "\"map_available\":true,\"map_floor\":%d,\"map_custom\":%s,\"map_bytes\":%lu,"
-             "\"map_version\":\"%08lx\",\"max_floors\":%d,\"layout_saved\":%s,",
+             "\"map_version\":\"%08lx\",\"max_floors\":%d,\"layout_saved\":%s,\"log_seq\":%lu,",
              fl, (f && f->has_custom_map) ? "true" : "false", (unsigned long)map_store_bytes(fl),
-             (unsigned long)map_store_crc(fl), MAX_FLOORS, persist_pending() ? "false" : "true");
+             (unsigned long)map_store_crc(fl), MAX_FLOORS, persist_pending() ? "false" : "true",
+             (unsigned long)event_log_last_seq());
     return buf;
 }
 
@@ -494,8 +532,10 @@ static void sse_push(http_conn_t *c, uint32_t now)
     int n = room_state_to_json(c->tx + pl, sizeof c->tx - pl - 2, now, now,
                                status_extra(c->sse_floor), c->sse_floor);
     if (n < 0) {
+        log_printf("[http] SSE snapshot does not fit the %u B TX buffer\r\n", (unsigned)sizeof c->tx);
         return;
     }
+    mem_stats_note_status((size_t)n);
     memcpy(c->tx, pre, pl);
     c->tx[pl + (size_t)n]     = '\n';
     c->tx[pl + (size_t)n + 1] = '\n';
@@ -592,15 +632,6 @@ static bool parse_int(const char *s, long lo, long hi, long *out)
     if (neg) v = -v;
     if (v < lo || v > hi) return false;
     *out = v;
-    return true;
-}
-
-static bool query_u32(const char *query, const char *key, uint32_t *out)
-{
-    char buf[16];
-    long v;
-    if (!query_get(query, key, buf, sizeof buf) || !parse_int(buf, 0, 0x7FFFFFFFL, &v)) return false;
-    *out = (uint32_t)v;
     return true;
 }
 
@@ -874,6 +905,17 @@ static void respond_location(http_conn_t *c, const room_loc_result_t *res, uint3
     http_respond_json(c, 200, "OK", s_body, false);
 }
 
+/* "/api/rooms/<id>" (numeric room_id or string node id) -> room_id */
+static bool path_room(const char *path, uint32_t *id)
+{
+    static const char pre[] = "/api/rooms/";
+    char node[ROOM_NODE_ID_MAX + 1];
+    if (strncmp(path, pre, sizeof pre - 1) != 0) return false;
+    const char *seg = path + sizeof pre - 1;
+    if (*seg == '\0' || strchr(seg, '/') != NULL) return false;
+    return room_state_parse_id(true, 0, seg, id, node, sizeof node);
+}
+
 /* "/api/rooms/123/location" -> 123 */
 static bool path_room_location(const char *path, uint32_t *id)
 {
@@ -1052,10 +1094,21 @@ static size_t http_handle_one(http_conn_t *c)
         room_loc_result_t res;
         room_state_location_json(body, content_length, loc_id, now, &res);
         if (res.updated > 0) {
+            event_log_add(EV_INFO, "layout", res.updated == 1 ? res.last_room_id : EV_NO_ROOM, EV_NO_FLOOR,
+                          "%d room placement(s) saved from %s", res.updated, ipaddr_ntoa(&c->pcb->remote_ip));
             log_printf("[map] %d room location(s) updated from %s\r\n", res.updated,
                        ipaddr_ntoa(&c->pcb->remote_ip));
         }
         respond_location(c, &res, now);
+    } else if ((is_get || is_head) && strncmp(target, "/api/rooms/", 11) == 0 &&
+               strchr(target + 11, '/') == NULL) {
+        uint32_t id;
+        int      n = path_room(target, &id) ? room_state_room_detail_json(id, s_body, sizeof s_body, now) : -1;
+        if (n > 0) {
+            http_respond(c, 200, "OK", "application/json", s_body, (size_t)n, is_head);
+        } else {
+            http_respond_json(c, 404, "Not Found", "{\"ok\":false,\"error\":\"unknown room\"}", is_head);
+        }
     } else if ((is_get || is_head) &&
                (strcmp(target, "/api/status") == 0 || strcmp(target, "/api/rooms") == 0 ||
                 strcmp(target, "/api/events") == 0)) {
@@ -1078,11 +1131,36 @@ static size_t http_handle_one(http_conn_t *c)
             }
         } else {
             int n = room_state_to_json(s_body, sizeof s_body, now, now, status_extra(ff), ff);
+            if (n > 0) mem_stats_note_status((size_t)n);
             if (n < 0) {
                 http_respond_json(c, 500, "Internal Server Error", "{\"ok\":false,\"error\":\"snapshot too large\"}", is_head);
             } else {
                 http_respond(c, 200, "OK", "application/json", s_body, (size_t)n, is_head);
             }
+        }
+    } else if ((is_get || is_head) && strcmp(target, "/api/log") == 0) {
+        /* GET /api/log[?since=<seq>][&limit=<n>]: events newer than since, oldest first */
+        char  a[16] = "", b[16] = "";
+        long  since = 0, limit = 100;
+        query_get(query, "since", a, sizeof a);
+        query_get(query, "limit", b, sizeof b);
+        if ((a[0] && !parse_int(a, 0, 0x7FFFFFFFL, &since)) || (b[0] && !parse_int(b, 1, 1000, &limit))) {
+            http_respond_json(c, 400, "Bad Request", "{\"ok\":false,\"error\":\"since/limit must be numbers\"}", is_head);
+        } else {
+            int n = event_log_json(s_body, sizeof s_body, (uint32_t)since, (unsigned)limit, now);
+            http_respond(c, n > 0 ? 200 : 500, n > 0 ? "OK" : "Internal Server Error", "application/json",
+                         s_body, n > 0 ? (size_t)n : 0u, is_head);
+        }
+    } else if (is_del && strcmp(target, "/api/log") == 0) {
+        char cfm[8] = "";
+        query_get(query, "confirm", cfm, sizeof cfm);
+        if (strcmp(cfm, "yes") != 0) {
+            http_respond_json(c, 400, "Bad Request", "{\"ok\":false,\"error\":\"add ?confirm=yes to clear the event log\"}", false);
+        } else {
+            event_log_clear();
+            event_log_add(EV_INFO, "system", EV_NO_ROOM, EV_NO_FLOOR, "Event log cleared from %s",
+                          ipaddr_ntoa(&c->pcb->remote_ip));
+            http_respond_json(c, 200, "OK", "{\"ok\":true}", false);
         }
     } else if ((is_get || is_head) && strcmp(target, "/api/info") == 0) {
         int n = info_json(s_body, sizeof s_body, now);
@@ -1101,6 +1179,11 @@ static size_t http_handle_one(http_conn_t *c)
                 int k = persist_info_json(s_body + n, sizeof s_body - (size_t)n);
                 if (k > 0) n += k;
             }
+            if ((size_t)n + 8 < sizeof s_body) {
+                memcpy(s_body + n, ",\"mem\":", 7);
+                int k = mem_stats_json(s_body + n + 7, sizeof s_body - (size_t)n - 9);
+                if (k > 0) n += 7 + k;
+            }
             if ((size_t)n + 1 < sizeof s_body) {
                 s_body[n++] = '}';
                 s_body[n]   = '\0';
@@ -1110,8 +1193,14 @@ static size_t http_handle_one(http_conn_t *c)
                      (n > 0 && (size_t)n < sizeof s_body) ? (size_t)n : 0, is_head);
     } else if (is_post && (strcmp(target, "/api/room") == 0 || strcmp(target, "/api/rooms") == 0)) {
         const char *err = NULL;
+        if (s_ingest_debug) {
+            debug_packet("HTTP POST", &c->pcb->remote_ip, c->pcb->remote_port, body, content_length);
+        }
         int n = room_state_ingest_json(body, content_length,
                                        ip4_addr_get_u32(ip_2_ip4(&c->pcb->remote_ip)), now, &err);
+        if (s_ingest_debug) {
+            debug_result(n, err);
+        }
         if (n > 0) {
             s_ingest_count += (uint32_t)n;
             snprintf(s_body, sizeof s_body, "{\"ok\":true,\"accepted\":%d}", n);
@@ -1120,9 +1209,32 @@ static size_t http_handle_one(http_conn_t *c)
             snprintf(s_body, sizeof s_body, "{\"ok\":false,\"error\":\"%s\"}", err ? err : "invalid");
             http_respond_json(c, 400, "Bad Request", s_body, false);
         }
-    } else if (is_del && strcmp(target, "/api/room") == 0) {
-        uint32_t id;
-        if (query_u32(query, "id", &id) && room_state_remove(id)) {
+    } else if (is_del && strcmp(target, "/api/rooms") == 0) {
+        /* DELETE /api/rooms?confirm=yes[&keep_layout=1]: flush all nodes */
+        char cfm[8] = "", kl[8] = "";
+        query_get(query, "confirm", cfm, sizeof cfm);
+        query_get(query, "keep_layout", kl, sizeof kl);
+        if (strcmp(cfm, "yes") != 0) {
+            http_respond_json(c, 400, "Bad Request",
+                              "{\"ok\":false,\"error\":\"this removes every node: add ?confirm=yes "
+                              "(and &keep_layout=1 to keep placed/named rooms)\"}", false);
+        } else {
+            int  kept = 0;
+            bool keep = strcmp(kl, "1") == 0 || strcmp(kl, "true") == 0 || strcmp(kl, "yes") == 0;
+            int  n    = room_state_remove_all(keep, &kept);
+            log_printf("[http] all nodes flushed by %s\r\n", ipaddr_ntoa(&c->pcb->remote_ip));
+            snprintf(s_body, sizeof s_body, "{\"ok\":true,\"removed\":%d,\"kept\":%d}", n, kept);
+            http_respond_json(c, 200, "OK", s_body, false);
+        }
+    } else if (is_del && (strcmp(target, "/api/room") == 0 || strncmp(target, "/api/rooms/", 11) == 0)) {
+        /* DELETE /api/room?id=<room_id|node id>  or  DELETE /api/rooms/<room_id|node id> */
+        uint32_t id = 0;
+        char     idq[ROOM_NODE_ID_MAX + 1], node[ROOM_NODE_ID_MAX + 1];
+        bool     ok = target[9] == '\0'
+                          ? (query_get(query, "id", idq, sizeof idq) &&
+                             room_state_parse_id(true, 0, idq, &id, node, sizeof node))
+                          : path_room(target, &id);
+        if (ok && room_state_remove(id)) {
             log_printf("[http] room %lu removed\r\n", (unsigned long)id);
             http_respond_json(c, 200, "OK", "{\"ok\":true}", false);
         } else {
@@ -1237,6 +1349,7 @@ static err_t http_recv_cb(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t 
     if (n > 0) {
         pbuf_copy_partial(p, c->rx + c->rx_len, (u16_t)n, off);
         c->rx_len += n;
+        mem_stats_note_rx(c->rx_len);
     }
     bool overflow = avail > space;
     pbuf_free(p);
@@ -1306,11 +1419,41 @@ static err_t http_accept_cb(void *arg, struct tcp_pcb *newpcb, err_t err)
         }
     }
     if (c == NULL) {
-        tcp_abort(newpcb);
-        return ERR_ABRT;
+        /* All slots taken - typically by a browser's idle keep-alive
+         * connections. Close the one idle the longest (the client simply
+         * reconnects) rather than resetting the new client. */
+        http_conn_t *victim = NULL;
+        uint32_t     now    = HAL_GetTick();
+        for (int i = 0; i < HTTP_MAX_CONNS; i++) {
+            http_conn_t *o = &s_conns[i];
+            if (o->used && !o->sse && !o->upload && !o->streaming && o->tx_len == 0 &&
+                o->rx_len == 0 && !o->in_process &&
+                (victim == NULL || now - o->last_activity > now - victim->last_activity)) {
+                victim = o;
+            }
+        }
+        if (victim == NULL) {
+            mem_stats_note_refused();
+            log_printf("[http] all %d connections busy, new client from %s refused\r\n",
+                       HTTP_MAX_CONNS, ipaddr_ntoa(&newpcb->remote_ip));
+            tcp_abort(newpcb);
+            return ERR_ABRT;
+        }
+        log_printf("[http] all %d connections in use: closing idle one from %s (idle %lu ms)\r\n",
+                   HTTP_MAX_CONNS, ipaddr_ntoa(&victim->pcb->remote_ip),
+                   (unsigned long)(now - victim->last_activity));
+        mem_stats_note_evicted();
+        http_close(victim, false);   /* FIN, or RST if LwIP cannot queue it */
+        s_cb_aborted = false;        /* that was another pcb, not newpcb */
+        c = victim;
     }
     c->used             = true;
     c->pcb              = newpcb;
+    {
+        int in_use = 0;
+        for (int i = 0; i < HTTP_MAX_CONNS; i++) in_use += s_conns[i].used ? 1 : 0;
+        mem_stats_note_conns(in_use);
+    }
     c->keep_alive       = true;
     c->close_after      = false;
     c->sse              = false;
