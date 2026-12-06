@@ -27,7 +27,8 @@ On boot the UART prints the assigned IP:
 ================================================================
 ```
 
-DHCP is tried for 10 s; after that the static fallback `192.168.1.200/24` is used.
+The gateway uses the **static IP `192.168.0.102/24`** (gateway `192.168.0.1`), with no DHCP.
+Set `NET_USE_DHCP` to 1 to use DHCP instead, with that address as the fallback after 10 s.
 Change it in `include/app_config.h`, or override any value from `platformio.ini`
 (`build_flags = -DNET_STATIC_IP=10,0,0,50`).
 

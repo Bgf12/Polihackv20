@@ -22,7 +22,7 @@
 /* Network addressing                                                        */
 /* ------------------------------------------------------------------------- */
 #ifndef NET_USE_DHCP
-#define NET_USE_DHCP              1            /* 0 = always use the static IP below */
+#define NET_USE_DHCP              0            /* 0 = always use the static IP below; 1 = DHCP, static as fallback */
 #endif
 #ifndef NET_DHCP_TIMEOUT_MS
 #define NET_DHCP_TIMEOUT_MS       10000u       /* fall back to static IP after this */
@@ -30,13 +30,13 @@
 
 /* Fallback / static IPv4 configuration (a.b.c.d written as 4 bytes) */
 #ifndef NET_STATIC_IP
-#define NET_STATIC_IP             192, 168, 1, 200
+#define NET_STATIC_IP             192, 168, 0, 102
 #endif
 #ifndef NET_STATIC_NETMASK
 #define NET_STATIC_NETMASK        255, 255, 255, 0
 #endif
 #ifndef NET_STATIC_GATEWAY
-#define NET_STATIC_GATEWAY        192, 168, 1, 1
+#define NET_STATIC_GATEWAY        192, 168, 0, 1   /* router; only used for traffic leaving the LAN */
 #endif
 
 /* ------------------------------------------------------------------------- */
