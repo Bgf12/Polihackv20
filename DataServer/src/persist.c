@@ -25,6 +25,7 @@
 
 #include "app_config.h"
 #include "debug_log.h"
+#include "event_log.h"
 #include "map_store.h"
 #include "room_state.h"
 
@@ -326,6 +327,7 @@ void persist_init(uint32_t now_ms)
     bool          ok[2];
 
     for (int i = 0; i < MAX_FLOORS; i++) s_views[i].ref = -1;
+    event_log_mute(true);   /* restoring is not a series of user changes */
     for (int i = 0; i < 2; i++) {
         ok[i] = flash_safe_read(&h[i], image_addr(i), sizeof h[i]) && header_valid(&h[i]);
     }
@@ -359,6 +361,19 @@ void persist_init(uint32_t now_ms)
     }
     s_seen_layout = s_saved_layout = room_state_layout_counter();
     s_seen_map    = s_saved_map    = map_store_generation();
+    event_log_mute(false);
+    {
+        size_t n = 0, placed = 0;
+        const room_t *t = room_state_get_table(&n);
+        for (size_t i = 0; i < n; i++) placed += t[i].in_use ? 1u : 0u;
+        if (s_cur >= 0 || s_force_save) {
+            event_log_add(EV_INFO, "system", EV_NO_ROOM, EV_NO_FLOOR,
+                          "Restored from flash: %d floor(s), %u placed/named room(s)%s",
+                          map_store_floor_count(), (unsigned)placed, s_force_save ? " (migrated from 1.0)" : "");
+        } else {
+            event_log_add(EV_INFO, "system", EV_NO_ROOM, EV_NO_FLOOR, "No saved floors or layout in flash");
+        }
+    }
 }
 
 /* ---- Save state machine -------------------------------------------------- */
@@ -371,6 +386,8 @@ static void save_fail(const char *why, uint32_t now_ms)
     release_views();
     HAL_FLASH_Lock();
     s_state = PS_IDLE;
+    event_log_add(EV_WARN, "flash", EV_NO_ROOM, EV_NO_FLOOR, "Saving to flash failed (%s), retry in %lu s",
+                  why, (unsigned long)(RETRY_AFTER_ERROR_MS / 1000u));
     log_printf("[persist] save failed: %s (FLASH SR2=0x%08lx), retry in %lu s\r\n", why,
                (unsigned long)FLASH->SR2, (unsigned long)(RETRY_AFTER_ERROR_MS / 1000u));
 }

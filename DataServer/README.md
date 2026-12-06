@@ -43,6 +43,7 @@ Change it in `include/app_config.h`, or override any value from `platformio.ini`
 | Anyone    | `GET /`                           | built-in live dashboard |
 | Anyone    | `GET /api/info`                   | IP, MAC, firmware version, ports, ETH counters, map + flash status |
 | Anyone    | `GET /api/rooms/{id}`             | one node's properties: room object, internal flags, last raw packet as received (`id` = `room_id` or node id) |
+| Anyone    | `GET /api/log?since=<seq>&limit=<n>` | event log (RAM only, last 200): hazards, nodes appearing / going silent, layout, floors, maps, network, flash errors; `DELETE /api/log?confirm=yes` clears it |
 | Phone app | `GET /api/floors`                 | floors with name, map size, node count, people, status |
 | Phone app | `GET /api/floors/{N}`             | one floor |
 | Phone app | `POST /api/floors/{N}` (or `PUT`) | add a floor / rename it: `{"floor_name":"First Floor"}` |
@@ -331,11 +332,52 @@ While any room reports a hazard, the dashboard opens an **Emergency priority** p
   silent (the people count is then the last known value, marked `~`).
 * **Then the hazard rooms without people** follow ("EXTINGUISH" for the origin, "CHECK" for the
   rest).
+* **The hazard type decides how danger spreads**, and nothing is assumed to be a fire:
+
+  | Hazard names (contains) | Icon | Danger to other rooms |
+  |---|---|---|
+  | `FIRE`, `FLAME`, `BURN` | 🔥 | same floor by distance, floors **above** more (smoke rises); empty origin = "EXTINGUISH" |
+  | `SMOKE` | 💨 | like fire |
+  | `GAS`, `CO`, `CO2`, `LPG`, `TOXIC`, `CHEM` … | ☣️ | same floor only |
+  | `FLOOD`, `WATER`, `LEAK` | 🌊 | same floor, floors **below** more (water flows down) |
+  | `PANIC`, `SOS`, `HELP`, `MEDICAL`, `DURESS`, `BUTTON` | 🆘 | **none**: only that room, counted as at least 1 person even if the camera sees nobody |
+  | `INTRUDER`, `THREAT`, `SECURITY` … | 🚨 | same floor only |
+  | anything else | ⚠️ | same floor only |
+
+  Rooms that no hazard affects are not listed. The building status still says which hazard is
+  active (`CRITICAL_PANIC`, `CRITICAL_FIRE` …); FIRE is reported first only if a node actually
+  reports FIRE.
 * **Using it:** each entry says why it is ranked there. Clicking it switches to that floor and
   flashes the marker. Ranks (`#1`, `#2` …) are also drawn next to the markers on the map.
 
 The ranking is an aid. It only knows what the sensors report: rooms without a node and people
 the camera or BLE count missed are not in it.
+
+### Event log
+
+The gateway keeps the **last 200 events** in a RAM ring buffer (`EVENT_LOG_SIZE`, about 20 KB
+of D2 SRAM). When it is full, the oldest event is overwritten. Nothing goes to flash, so the log
+is empty after a restart.
+
+It logs events only, never telemetry:
+
+| Severity | Events |
+|---|---|
+| alert | hazard raised or changed (`PANIC in "Lab" (First Floor), 2 people`); a room with an active hazard went silent |
+| warn | node went silent or reported offline; room deleted / all nodes flushed; floor deleted; table full (silent room evicted); Ethernet link lost; flash save failed |
+| info | hazard cleared; new node appeared; node back online / first report; room renamed, moved to another floor or taken off the map; room placements saved (with the client IP); floor added / renamed; floor plan uploaded / removed; gateway online (IP); gateway started; layout restored from flash |
+
+`GET /api/log?since=<seq>` returns the events after sequence number `seq`, oldest first (up to
+`limit`, default 100; `"more":true` means ask again). Each event has `seq`, `ago_ms`, `t_ms` (since
+boot), `severity`, `type`, `room_id`, `floor` and `text`. The gateway has no clock, so convert
+`ago_ms` to the phone's time. `oldest_seq` greater than `since + 1` means events were overwritten
+before you fetched them. Every status update carries `log_seq` (the newest sequence number), so
+clients only fetch when it changes. A smaller `log_seq` than last time means the gateway
+restarted.
+
+The dashboard shows it in the **Event log** panel below the room cards. Newest first, with
+your local time; filter All / Warnings + alerts / Alerts only; click a room event to jump to
+it on the map; **Clear** empties it.
 
 ## Debug button (blue user button B1)
 
@@ -365,6 +407,7 @@ Debug mode is off after every reset.
 ```sh
 python3 tools/sim_esp_nodes.py --discover
 python3 tools/sim_esp_nodes.py 192.168.1.37 --fire node-a1b2c3
+python3 tools/sim_esp_nodes.py 192.168.1.37 --hazard node-a1b2c4=PANIC   # panic button
 python3 tools/sim_esp_nodes.py 192.168.1.37 --legacy       # old room_id format
 python3 tools/sim_esp_nodes.py 192.168.1.37 --floors       # nodes announce floors 0, 0, 1, -1
 curl -s http://192.168.1.37/api/status | jq

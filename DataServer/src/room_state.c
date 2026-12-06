@@ -5,6 +5,7 @@
 #include "room_state.h"
 
 #include "debug_log.h"
+#include "event_log.h"
 #include "json_mini.h"
 #include "map_store.h"
 
@@ -92,6 +93,13 @@ static void copy_name(char *dst, size_t cap, const char *src)
     sanitise_name(dst);
 }
 
+/* Display name of a room's floor, for event texts. */
+static const char *floor_name(const room_t *r)
+{
+    const floor_info_t *f = map_store_floor(r->floor);
+    return f ? f->name : "?";
+}
+
 static room_t *find_room(uint32_t room_id)
 {
     for (size_t i = 0; i < ROOM_MAX_ROOMS; i++) {
@@ -122,6 +130,8 @@ static room_t *alloc_room(uint32_t now_ms)
     if (victim != NULL) {
         log_printf("[rooms] table full, evicting stale room %lu (%s)\r\n",
                    (unsigned long)victim->room_id, victim->name);
+        event_log_add(EV_WARN, "node", victim->room_id, victim->floor,
+                      "Room table full: silent room \"%s\" removed", victim->name);
     }
     return victim;
 }
@@ -231,19 +241,35 @@ room_upd_result_t room_state_apply(const room_update_t *u, uint32_t source_ip, u
         if (hazard_active(r)) {
             log_printf("[ALERT] room %lu \"%s\": %s (people=%u)\r\n",
                        (unsigned long)r->room_id, r->name, r->hazard, r->people_count);
+            if (strcmp(old_hazard, "NONE") == 0) {
+                event_log_add(EV_ALERT, "hazard", r->room_id, r->floor, "%s in \"%s\" (%s), %u people",
+                              r->hazard, r->name, floor_name(r), r->people_count);
+            } else {
+                event_log_add(EV_ALERT, "hazard", r->room_id, r->floor, "%s in \"%s\" (%s), was %s",
+                              r->hazard, r->name, floor_name(r), old_hazard);
+            }
         } else {
             log_printf("[clear] room %lu \"%s\": hazard cleared (was %s)\r\n",
                        (unsigned long)r->room_id, r->name, old_hazard);
+            event_log_add(EV_INFO, "clear", r->room_id, r->floor, "%s cleared in \"%s\" (%s)",
+                          old_hazard, r->name, floor_name(r));
         }
     }
     if (is_new) {
         log_printf("[rooms] new room %lu \"%s\" people=%u hazard=%s\r\n",
                    (unsigned long)r->room_id, r->name, r->people_count, r->hazard);
+        event_log_add(EV_INFO, "node", r->room_id, r->floor, "New node %s appeared on %s",
+                      r->node_id[0] ? r->node_id : r->name, floor_name(r));
     } else if (!was_reported) {
         log_printf("[rooms] placed room %lu \"%s\" first report people=%u hazard=%s\r\n",
                    (unsigned long)r->room_id, r->name, r->people_count, r->hazard);
+        event_log_add(EV_INFO, "node", r->room_id, r->floor, "\"%s\" reported for the first time", r->name);
     } else if (was_stale && !r->stale) {
         log_printf("[rooms] room %lu back online\r\n", (unsigned long)r->room_id);
+        event_log_add(EV_INFO, "online", r->room_id, r->floor, "\"%s\" is back online", r->name);
+    } else if (!was_stale && r->stale) {   /* the node itself sent "online":false */
+        event_log_add(EV_WARN, "stale", r->room_id, r->floor, "\"%s\" reported offline%s%s", r->name,
+                      hazard_active(r) ? ", last hazard kept: " : "", hazard_active(r) ? r->hazard : "");
     }
     s_change_counter++;
 
@@ -598,6 +624,8 @@ room_upd_result_t room_state_set_location(const room_location_t *loc, uint32_t n
         r->stale  = true;
         log_printf("[rooms] room %lu created from the map (waiting for its node)\r\n",
                    (unsigned long)loc->room_id);
+        event_log_add(EV_INFO, "layout", loc->room_id, EV_NO_FLOOR, "Room %s added from the app (waiting for its node)",
+                      loc->node_id[0] ? loc->node_id : r->name);
     }
     if (loc->node_id[0] != '\0' && r->node_id[0] == '\0') {
         snprintf(r->node_id, sizeof r->node_id, "%s", loc->node_id);
@@ -606,15 +634,28 @@ room_upd_result_t room_state_set_location(const room_location_t *loc, uint32_t n
         }
     }
     if (loc->has_name && loc->name[0] != '\0') {
+        char old[ROOM_NAME_MAX + 1];
+        memcpy(old, r->name, sizeof old);
         copy_name(r->name, sizeof r->name, loc->name);
+        if (strcmp(old, r->name) != 0) {
+            event_log_add(EV_INFO, "layout", r->room_id, r->floor, "Renamed \"%s\" to \"%s\"", old, r->name);
+        }
         r->name_locked  = true;
         r->name_default = false;
     }
     if (loc->has_floor) {
+        if (r->floor != loc->floor) {
+            const floor_info_t *nf = map_store_floor(loc->floor);
+            event_log_add(EV_INFO, "layout", r->room_id, loc->floor, "\"%s\" moved from %s to %s",
+                          r->name, floor_name(r), nf ? nf->name : "?");
+        }
         r->floor        = loc->floor;
         r->floor_locked = true;
     }
     if (loc->clear_xy) {
+        if (r->has_coords) {
+            event_log_add(EV_INFO, "layout", r->room_id, r->floor, "\"%s\" taken off the map", r->name);
+        }
         r->has_coords = false;
         r->x = r->y = 0.0f;
     } else if (loc->has_xy) {
@@ -851,6 +892,13 @@ void room_state_tick(uint32_t now_ms)
                            r->online ? "timeout" : "reported offline",
                            (unsigned long)age_ms(r, now_ms),
                            hazard_active(r) ? " - last known hazard kept!" : "");
+                if (r->online) {   /* "online":false was already logged when it arrived */
+                    event_log_add(hazard_active(r) ? EV_ALERT : EV_WARN, "stale", r->room_id, r->floor,
+                                  "\"%s\" went silent (no report for %lu s)%s%s", r->name,
+                                  (unsigned long)(age_ms(r, now_ms) / 1000u),
+                                  hazard_active(r) ? ", last hazard kept: " : "",
+                                  hazard_active(r) ? r->hazard : "");
+                }
             }
         }
     }
@@ -866,6 +914,8 @@ bool room_state_remove(uint32_t room_id)
         if (is_configured(r)) {
             s_layout_counter++;
         }
+        event_log_add(EV_WARN, "removed", r->room_id, r->floor, "Room \"%s\" deleted%s%s", r->name,
+                      hazard_active(r) ? ", its alarm was cleared: " : "", hazard_active(r) ? r->hazard : "");
         memset(r, 0, sizeof *r);
         s_change_counter++;
         ok = true;
@@ -912,6 +962,8 @@ int room_state_remove_all(bool keep_layout, int *kept)
     ROOM_STATE_UNLOCK();
     if (kept) *kept = k;
     log_printf("[rooms] flush: %d room(s) removed, %d placed/named room(s) kept\r\n", removed, k);
+    event_log_add(EV_WARN, "removed", EV_NO_ROOM, EV_NO_FLOOR,
+                  "All nodes flushed: %d removed, %d placed/named kept (live data and alarms cleared)", removed, k);
     return removed;
 }
 

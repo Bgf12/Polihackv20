@@ -12,6 +12,7 @@
 #include "debug_log.h"
 #include "ethernetif.h"
 #include "json_mini.h"
+#include "event_log.h"
 #include "map_store.h"
 #include "mem_stats.h"
 #include "persist.h"
@@ -102,6 +103,7 @@ static void addressing_poll(uint32_t now)
         s_printed_ip = 0;
         update_ip_str();
         log_printf("[net] waiting for Ethernet link...\r\n");
+        event_log_add(EV_WARN, "network", EV_NO_ROOM, EV_NO_FLOOR, "Ethernet link lost");
         return;
     }
 
@@ -148,6 +150,7 @@ static void addressing_poll(uint32_t now)
         s_printed_ip = ip;
         update_ip_str();
         print_banner();
+        event_log_add(EV_INFO, "network", EV_NO_ROOM, EV_NO_FLOOR, "Online at %s (%s)", s_ip_str, s_addr_mode);
 #if ENABLE_MDNS
         mdns_resp_announce(&s_netif);
 #endif
@@ -514,9 +517,10 @@ static const char *status_extra(int floor_filter)
     const floor_info_t *f = map_store_floor(fl);
     snprintf(buf, sizeof buf,
              "\"map_available\":true,\"map_floor\":%d,\"map_custom\":%s,\"map_bytes\":%lu,"
-             "\"map_version\":\"%08lx\",\"max_floors\":%d,\"layout_saved\":%s,",
+             "\"map_version\":\"%08lx\",\"max_floors\":%d,\"layout_saved\":%s,\"log_seq\":%lu,",
              fl, (f && f->has_custom_map) ? "true" : "false", (unsigned long)map_store_bytes(fl),
-             (unsigned long)map_store_crc(fl), MAX_FLOORS, persist_pending() ? "false" : "true");
+             (unsigned long)map_store_crc(fl), MAX_FLOORS, persist_pending() ? "false" : "true",
+             (unsigned long)event_log_last_seq());
     return buf;
 }
 
@@ -1090,6 +1094,8 @@ static size_t http_handle_one(http_conn_t *c)
         room_loc_result_t res;
         room_state_location_json(body, content_length, loc_id, now, &res);
         if (res.updated > 0) {
+            event_log_add(EV_INFO, "layout", res.updated == 1 ? res.last_room_id : EV_NO_ROOM, EV_NO_FLOOR,
+                          "%d room placement(s) saved from %s", res.updated, ipaddr_ntoa(&c->pcb->remote_ip));
             log_printf("[map] %d room location(s) updated from %s\r\n", res.updated,
                        ipaddr_ntoa(&c->pcb->remote_ip));
         }
@@ -1131,6 +1137,30 @@ static size_t http_handle_one(http_conn_t *c)
             } else {
                 http_respond(c, 200, "OK", "application/json", s_body, (size_t)n, is_head);
             }
+        }
+    } else if ((is_get || is_head) && strcmp(target, "/api/log") == 0) {
+        /* GET /api/log[?since=<seq>][&limit=<n>]: events newer than since, oldest first */
+        char  a[16] = "", b[16] = "";
+        long  since = 0, limit = 100;
+        query_get(query, "since", a, sizeof a);
+        query_get(query, "limit", b, sizeof b);
+        if ((a[0] && !parse_int(a, 0, 0x7FFFFFFFL, &since)) || (b[0] && !parse_int(b, 1, 1000, &limit))) {
+            http_respond_json(c, 400, "Bad Request", "{\"ok\":false,\"error\":\"since/limit must be numbers\"}", is_head);
+        } else {
+            int n = event_log_json(s_body, sizeof s_body, (uint32_t)since, (unsigned)limit, now);
+            http_respond(c, n > 0 ? 200 : 500, n > 0 ? "OK" : "Internal Server Error", "application/json",
+                         s_body, n > 0 ? (size_t)n : 0u, is_head);
+        }
+    } else if (is_del && strcmp(target, "/api/log") == 0) {
+        char cfm[8] = "";
+        query_get(query, "confirm", cfm, sizeof cfm);
+        if (strcmp(cfm, "yes") != 0) {
+            http_respond_json(c, 400, "Bad Request", "{\"ok\":false,\"error\":\"add ?confirm=yes to clear the event log\"}", false);
+        } else {
+            event_log_clear();
+            event_log_add(EV_INFO, "system", EV_NO_ROOM, EV_NO_FLOOR, "Event log cleared from %s",
+                          ipaddr_ntoa(&c->pcb->remote_ip));
+            http_respond_json(c, 200, "OK", "{\"ok\":true}", false);
         }
     } else if ((is_get || is_head) && strcmp(target, "/api/info") == 0) {
         int n = info_json(s_body, sizeof s_body, now);
