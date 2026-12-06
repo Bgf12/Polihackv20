@@ -254,6 +254,9 @@
                 "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/hazard/include",
                 "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/telemetry/include",
                 "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/uplink/include",
+                "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/capture_relay/include",
+                "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/capture_http/include",
+                "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/node_watchdog/include",
                 "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/centroid_tracker/include",
                 ""
             ],
@@ -506,6 +509,9 @@
                     "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/hazard/include",
                     "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/telemetry/include",
                     "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/uplink/include",
+                    "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/capture_relay/include",
+                    "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/capture_http/include",
+                    "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/node_watchdog/include",
                     "C:/Users/pield/Documents/#WORK/Polihackv20/fire_presence_esp/components/centroid_tracker/include",
                     ""
                 ]

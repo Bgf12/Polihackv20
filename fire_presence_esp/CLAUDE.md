@@ -276,8 +276,12 @@ R22. [built] Mesh recovery before reboot (user request 2026-12-06:
       10 s (MESH_RECOVER_RECONNECT_S): drop queued packets and the parent
       link (esp_mesh_disconnect / connect), rejoin, maybe to a better parent;
       40 s (MESH_RECOVER_RESTART_S): restart the mesh stack (esp_mesh_stop,
-      reapply mesh_configure(), esp_mesh_start): frees all mesh queues and
-      buffers without a reboot (camera, BLE learning, sensors keep running);
+      esp_mesh_init again (stop also de-initialises the mesh on IDF 5.5),
+      mesh_configure(), esp_mesh_start): frees all mesh queues and buffers
+      without a reboot (camera, BLE learning, sensors keep running); a
+      failed restart is retried every MESH_RECOVER_RETRY_S (10 s); while
+      the mesh is down the rx task polls only every 1 s (each poll makes
+      the library log "mesh is not inited");
       120 s: the R21 no-data watchdog reboots (last resort).
     The first successful send resets the ladder ("sending works again").
 

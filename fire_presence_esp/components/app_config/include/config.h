@@ -29,6 +29,8 @@
                                            ESP_ERR_MESH_NO_MEMORY) */
 #define MESH_RECOVER_RECONNECT_S  10    /* R22: sends failing this long -> drop parent link, rejoin */
 #define MESH_RECOVER_RESTART_S    40    /* still failing -> restart the mesh stack (no reboot) */
+#define MESH_RECOVER_RETRY_S      10    /* mesh restart failed -> try again this often */
+#define MESH_RX_IDLE_POLL_MS      1000  /* rx task poll while the mesh is stopped */
 #define MESH_RECOVER_GAP_MS       500   /* pause between stop and start of a recovery step */
 #define MESH_HEAP_LOW_BYTES       8192  /* largest free internal block below this -> drop
                                            queued mesh packets before sends start failing */
