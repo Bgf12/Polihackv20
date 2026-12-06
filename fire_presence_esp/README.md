@@ -65,6 +65,13 @@ Every report, node to root and root to gateway, is the gateway's room object:
   or failing the key is left out, so the gateway keeps its last state. All
   thresholds and rules are in the Hazards block of `config.h`;
   `HAZARD_ENABLED 0` switches the key off.
+- Hazard changes go out at once: when a reading raises or clears a hazard
+  (or the panic button is pressed, or PANIC ends) the node sends a report
+  right away instead of at the next 3 s tick, and the root forwards a
+  report carrying an alarm to the gateway without its 500 ms batching
+  wait. At most one early report per second (`HAZARD_URGENT_MIN_GAP_MS`);
+  `HAZARD_URGENT_ENABLED 0` switches it off. How fast a hazard is noticed
+  still depends on the sensor: gas every 200 ms, DHT11 every 2 s.
 - Panic button: a push button from D8 to GND (no resistor needed, the
   internal pull-up is used). A press sends `hazard` = `PANIC` at once and
   for the next `PANIC_HOLD_S` (20) seconds, ahead of FIRE/SMOKE; pressing

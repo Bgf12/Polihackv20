@@ -11,10 +11,31 @@
 #include <stdio.h>
 #include <string.h>
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
 
 static const char *TAG = "telemetry";
 static uint32_t s_dropped_total;
-static const char *s_last_hazard;   /* for logging changes only */
+static const char *s_last_hazard;   /* hazard of the last report built (NULL = omitted) */
+/* the report task (evaluate) and the sensor task (preview) both use the
+ * hazard latches; each call takes microseconds */
+static portMUX_TYPE s_hz_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static bool same_hazard(const char *a, const char *b)
+{
+    return a == b || (a && b && strcmp(a, b) == 0);
+}
+
+bool telemetry_hazard_changed(void)
+{
+    sensor_value_t v[TELEMETRY_MAX_VALUES];
+    size_t count = sensor_registry_get_latest(v, TELEMETRY_MAX_VALUES);
+    taskENTER_CRITICAL(&s_hz_lock);
+    const char *hz = hazard_preview(v, count);
+    if (panic_button_active()) hz = PANIC_HAZARD_NAME;
+    bool changed = hz && !same_hazard(hz, s_last_hazard);   /* omitted changes nothing at the gateway */
+    taskEXIT_CRITICAL(&s_hz_lock);
+    return changed;
+}
 
 static unsigned clamp_count(unsigned long v) { return v > REPORT_COUNT_MAX ? REPORT_COUNT_MAX : (unsigned)v; }
 
@@ -52,12 +73,15 @@ size_t telemetry_build_report(char *buf, size_t len)
 
     /* hazard (R18) from the same values the report carries; NULL = omit,
      * so the gateway keeps its last hazard */
+    taskENTER_CRITICAL(&s_hz_lock);
     const char *hz = hazard_evaluate(v, count);   /* always run: keeps the rule latches current */
     if (panic_button_active()) hz = PANIC_HAZARD_NAME;   /* a pressed button outranks every rule */
-    if (hz != s_last_hazard) {
+    const char *prev = s_last_hazard;
+    s_last_hazard = hz;
+    taskEXIT_CRITICAL(&s_hz_lock);
+    if (!same_hazard(hz, prev)) {   /* logged outside the lock */
         if (hz) ESP_LOGW(TAG, "hazard -> %s", hz);
         else    ESP_LOGW(TAG, "hazard omitted (a hazard sensor has no fresh reading)");
-        s_last_hazard = hz;
     }
 
     /* everything after the sensors, built first so its room is reserved:

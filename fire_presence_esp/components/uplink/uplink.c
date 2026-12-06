@@ -2,6 +2,8 @@
 #include "config.h"
 
 #include <string.h>
+#include <strings.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -101,9 +103,22 @@ static bool append(char *out, size_t cap, int *n, const char *fmt, ...)
 /* Checks one node report and re-emits only the keys the gateway knows, so a
  * malformed or oversized mesh message never reaches the gateway. id and
  * ble_count are required; the other keys pass through only when valid.
- * Returns bytes written into out, or 0 if the message is unusable. */
-static int normalize_room(const char *json, size_t len, char *out, size_t cap)
+ * Returns bytes written into out, or 0 if the message is unusable.
+ * *alarm: the report carries an active hazard (R24: forward without waiting). */
+/* The gateway treats these as "no hazard" (case ignored); anything else
+ * blocks the room. */
+static bool hazard_is_alarm(const char *h)
 {
+    static const char *const clear[] = { "", "NONE", "OK", "CLEAR", "SAFE", "FALSE", "NULL" };
+    for (size_t i = 0; i < sizeof(clear) / sizeof(clear[0]); i++) {
+        if (strcasecmp(h, clear[i]) == 0) return false;
+    }
+    return true;
+}
+
+static int normalize_room(const char *json, size_t len, char *out, size_t cap, bool *alarm)
+{
+    *alarm = false;
     cJSON *root = cJSON_ParseWithLength(json, len);
     if (!root) return 0;
 
@@ -131,6 +146,7 @@ static int normalize_room(const char *json, size_t len, char *out, size_t cap)
     const cJSON *hz = cJSON_GetObjectItemCaseSensitive(root, "hazard");   /* from the node hazard rules (R18) */
     if (cJSON_IsString(hz) && safe_text(hz->valuestring, REPORT_HAZARD_MAX)) {
         append(tail, sizeof(tail), &tl, ",\"hazard\":\"%s\"", hz->valuestring);
+        *alarm = hazard_is_alarm(hz->valuestring);
     }
     const cJSON *rn = cJSON_GetObjectItemCaseSensitive(root, "room_name");
     if (cJSON_IsString(rn) && safe_text(rn->valuestring, REPORT_ROOM_NAME_MAX)) {
@@ -280,9 +296,12 @@ static void uplink_task(void *arg)
             if (left < UPLINK_POLL_MS) wait = left > 0 ? pdMS_TO_TICKS(left) : 0;
         }
         if (xQueueReceive(s_q, &m, wait) == pdTRUE) {
-            int len = normalize_room(m.data, m.len, room, sizeof(room));
+            bool alarm;
+            int len = normalize_room(m.data, m.len, room, sizeof(room), &alarm);
             if (len > 0) {
                 add_room(room, len);
+                /* R24: an alarm leaves now; the rest of the batch goes with it */
+                if (alarm && HAZARD_URGENT_ENABLED) flush();
             } else {
                 s_bad_msgs++;
                 ESP_LOGD(TAG, "unusable node report: %.*s", m.len, m.data);

@@ -212,7 +212,7 @@
  * A real analog gas sensor output can replace the wiper later (max ~3.1 V). */
 #define SENSOR_GAS_ENABLED        1
 #define SENSOR_GAS_GPIO           8      /* XIAO D9, must be an ADC1 pin */
-#define SENSOR_GAS_INTERVAL_MS    1000
+#define SENSOR_GAS_INTERVAL_MS    200    /* fast, so SMOKE is noticed quickly (R24) */
 #define SENSOR_GAS_SAMPLES        16     /* averaged per read (each takes microseconds) */
 
 /* ===== Hazards (R18): sent as the gateway "hazard" key ================
@@ -230,6 +230,12 @@
  * CLEAR, SAFE as "no hazard". */
 #define HAZARD_ENABLED            1      /* 0: never send "hazard" */
 #define HAZARD_SAFE_VALUE         "SAFE"
+/* R24: a hazard change (rule raised or cleared, panic, back to SAFE) sends a
+ * report at once instead of at the next period, and the root forwards a
+ * report with an active hazard without waiting for the batch. Detection is
+ * still limited by each sensor's own interval (DHT11 2 s, gas 200 ms). */
+#define HAZARD_URGENT_ENABLED     1
+#define HAZARD_URGENT_MIN_GAP_MS  1000   /* at most one early report per second */
 
 #define HAZARD_FIRE_ENABLED       1
 #define HAZARD_FIRE_ON_C          45.0f  /* DHT11 reads at most ~50 C: keep ON below that */
@@ -381,6 +387,8 @@ _Static_assert(!PANIC_ENABLED || CAM_PIN_FREE(PANIC_GPIO), "panic button pin col
 _Static_assert(!PANIC_ENABLED || ((!SENSOR_DHT11_ENABLED || PANIC_GPIO != SENSOR_DHT11_GPIO) &&
                                   (!SENSOR_GAS_ENABLED || PANIC_GPIO != SENSOR_GAS_GPIO)),
                "panic button shares a pin with a sensor");
+_Static_assert(HAZARD_URGENT_MIN_GAP_MS >= SENSOR_TICK_MS && HAZARD_URGENT_MIN_GAP_MS < REPORT_INTERVAL_MS,
+               "urgent hazard gap must be between one sensor tick and one report period");
 _Static_assert(PANIC_HOLD_S >= 1 && PANIC_POLL_MS >= 10 && PANIC_DEBOUNCE_SAMPLES >= 1, "panic button timing");
 _Static_assert(MESH_CHANNEL >= 0 && MESH_CHANNEL <= 13, "channel 0 (auto) or 1..13");
 _Static_assert(BLE_LEARN_EMPTY_S > 0 && BLE_LEARN_STATIONARY_S > BLE_EXPIRY_S,

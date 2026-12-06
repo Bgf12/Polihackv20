@@ -61,9 +61,18 @@ static void sensor_task(void *arg)
 {
     sensor_table_register_all();
     node_watchdog_subscribe();   /* a hung sensor read resets the chip */
+    TickType_t last_urgent = 0;
     for (;;) {
         node_watchdog_feed();
         sensor_registry_sample_all();
+        /* R24: a hazard change goes out now, not at the next report period.
+         * Level-checked every tick, so a wake inside the min gap is not lost,
+         * only delayed */
+        if (HAZARD_URGENT_ENABLED && s_report_task && telemetry_hazard_changed() &&
+            xTaskGetTickCount() - last_urgent >= pdMS_TO_TICKS(HAZARD_URGENT_MIN_GAP_MS)) {
+            last_urgent = xTaskGetTickCount();
+            xTaskNotifyGive(s_report_task);
+        }
         vTaskDelay(pdMS_TO_TICKS(SENSOR_TICK_MS));
     }
 }
@@ -82,7 +91,8 @@ static void report_task(void *arg)
     node_watchdog_subscribe();
     for (;;) {
         int jitter = (int)(esp_random() % (2 * REPORT_JITTER_MS + 1)) - REPORT_JITTER_MS;
-        /* sleep one period, or less when the panic button wakes us: PANIC goes out at once */
+        /* sleep one period, or less when a hazard change (R24) or the panic
+         * button wakes us: the hazard goes out at once */
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(REPORT_INTERVAL_MS + jitter));
         node_watchdog_feed();
 

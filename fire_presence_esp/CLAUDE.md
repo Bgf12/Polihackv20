@@ -24,7 +24,7 @@ BLE devices are nearby, and the room's temperature and humidity, every 3 s.
   room, or that never move). The result is `ble_count`. Still an estimate:
   silent phones are missed, rotating addresses can double-count.
 - **Sensors:** a DHT11 on pin D10 gives `temp_c` and `hum_pct` every 2 s,
-  and a gas sensor on D9 gives `gas_mv` every 1 s (placeholder hardware: a
+  and a gas sensor on D9 gives `gas_mv` every 200 ms (placeholder hardware: a
   potentiometer), through a pluggable sensor registry.
 - **Hazards:** configurable threshold rules turn sensor values into the
   gateway's `hazard` key: `FIRE` (temperature too high), `SMOKE` (gas
@@ -201,7 +201,7 @@ R18. [built] Hazards: rules in config.h (HAZARD_RULES: enabled, name,
     sensor key, raise-at, clear-below). Defaults: FIRE when temp_c >= 45
     (clears below 42), SMOKE when gas_mv >= 2000 (clears below 1800). Each
     rule latches until its value drops below clear-below (hysteresis).
-    Evaluated on every report from the same sensor values the report
+    Evaluated on every report (and previewed every sensor tick, R24) from the same sensor values the report
     carries. Result: the first active rule in list order (= priority, the
     gateway holds one hazard per room); "SAFE" when every enabled rule has a
     fresh reading and none is active; otherwise the key is omitted (the
@@ -299,6 +299,22 @@ R23. [built] Panic button (user request 2026-12-06): push button on D8
     Afterwards the normal R18 result follows (SAFE clears it at the gateway;
     if a hazard sensor has no fresh reading the key is omitted and the
     gateway keeps PANIC). PANIC_ENABLED 0 removes it.
+R24. [built] Hazard changes are sent at once (user request 2026-12-06).
+    Node: after every sensor tick (100 ms) the sensor task asks
+    telemetry_hazard_changed(): hazard_preview() (same result as
+    hazard_evaluate, latches untouched) plus the panic override, compared
+    with the hazard of the last report built. A change (raised, cleared,
+    FIRE<->SMOKE, PANIC start/end, back to SAFE; an omitted hazard never
+    counts) wakes the report task, which sends a full report at once and
+    then waits a normal period. At most one early report per
+    HAZARD_URGENT_MIN_GAP_MS (1 s); the check is level-based, so a change
+    inside the gap goes out right after it. Telemetry guards the hazard
+    latches with a spinlock (report task and sensor task both use them).
+    Root: a report whose hazard is an active alarm (anything but the
+    gateway's clear values SAFE/NONE/OK/CLEAR/empty) flushes the uplink
+    batch at once instead of after UPLINK_BATCH_MS. Detection is still
+    bounded by each sensor's interval: gas 200 ms (was 1 s), DHT11 2 s.
+    HAZARD_URGENT_ENABLED 0 restores period-only sending.
 
 ## Report format (frozen: do not change without asking)
 
@@ -387,9 +403,9 @@ Components (each with a .h API, no cross-includes of internals):
 | ble_scanner | init, start, get_count, get_stats, set_room_empty | NimBLE passive observer; ble_classify.c (R19 rules) and ble_filter.c (table + learning) are pure logic, host-testable |
 | sensor_registry | register, sample_all, get_latest | holds drivers, health, latest values; slow sensors never block get_latest |
 | sensor_drivers | one .c per sensor (sensor_dht11.c, sensor_gas.c, sensor_fake.c) | implement sensor_driver_t |
-| hazard | evaluate(values, n) | R18 rules -> hazard string; pure logic, host-testable, used by telemetry |
+| hazard | evaluate(values, n), preview(values, n) | R18 rules -> hazard string; preview leaves the latches alone (R24); pure logic, host-testable, used by telemetry |
 | panic_button | init(on_press), active | R23: D8 button, esp_timer poll + debounce; telemetry turns it into hazard PANIC |
-| telemetry | build_report(buf, len) | builds the node report (format above) from mesh_net, ble_scanner, registry, camera_vision |
+| telemetry | build_report(buf, len), hazard_changed() | builds the node report (format above) from mesh_net, ble_scanner, registry, camera_vision; hazard_changed() lets the sensor task wake the report task (R24) |
 | uplink | init, set_active, submit | root only: validate, batch, UDP send, read replies |
 | capture_http | start | R20: esp_http_server, GET /capture[?id=] -> local camera or capture_relay |
 | capture_relay | is_msg, fetch, on_root_rx, on_node_rx | R20: picture REQ/DATA/ERR protocol over the mesh, both sides |
@@ -556,7 +572,7 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 - Per-node room_name / floor / room_id override via NVS
 - BLE: merge a rotated address with its predecessor (payload continuity);
   keep learned fixtures across reboots (needs a spec change: RAM only today)
-- Send immediately on a large change or hazard change
+- Send immediately on a large change (hazard changes: done, R24)
 - Extra report fields (uptime, seq) as new keys
 - Swappable uplink transport (HTTP POST /api/room)
 - Optional fixed-root mode; gateway "DISCOVER" request at boot
@@ -617,7 +633,7 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 ## Stages and process
 
 Done: 1 (mesh), 2 (BLE), 3 (combined report over mesh), 3b (sensor registry),
-3c (DHT11), gas sensor + hazards (R18), BLE filter (R19), picture on request (R20), watchdogs (R21), mesh recovery (R22), panic button (R23) (all built, not yet on hardware), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
+3c (DHT11), gas sensor + hazards (R18), BLE filter (R19), picture on request (R20), watchdogs (R21), mesh recovery (R22), panic button (R23), immediate hazard reports (R24) (all built, not yet on hardware), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
 dual-core, memory fixes; user reports "kind of accurate occupancy").
 To do: 4a (gateway_discovery, R9), 4c (offline children R10 and root
 changeover check), 5 (diagnostics and hardening).

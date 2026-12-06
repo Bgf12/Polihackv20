@@ -26,7 +26,8 @@ static bool find(const sensor_value_t *v, size_t n, const char *key, float *out)
     return false;
 }
 
-const char *hazard_evaluate(const sensor_value_t *values, size_t n)
+/* commit = false: same answer, latches left untouched (preview) */
+static const char *evaluate(const sensor_value_t *values, size_t n, bool commit)
 {
     if (!HAZARD_ENABLED) return NULL;
     bool all_read = true, any_enabled = false;
@@ -34,19 +35,34 @@ const char *hazard_evaluate(const sensor_value_t *values, size_t n)
 
     for (size_t r = 0; r < RULE_COUNT; r++) {
         const hazard_rule_t *rule = &s_rules[r];
-        if (!rule->enabled) { s_active[r] = false; continue; }
-        any_enabled = true;
-        float val;
-        if (find(values, n, rule->key, &val)) {
-            if (val >= rule->on)       s_active[r] = true;
-            else if (val < rule->off)  s_active[r] = false;   /* between: unchanged */
+        bool active = s_active[r];
+        if (!rule->enabled) {
+            active = false;
         } else {
-            /* no reading: keep the last state. An active alarm keeps being
-             * sent (a dead sensor never clears it), and SAFE is not allowed */
-            all_read = false;
+            any_enabled = true;
+            float val;
+            if (find(values, n, rule->key, &val)) {
+                if (val >= rule->on)       active = true;
+                else if (val < rule->off)  active = false;   /* between: unchanged */
+            } else {
+                /* no reading: keep the last state. An active alarm keeps being
+                 * sent (a dead sensor never clears it), and SAFE is not allowed */
+                all_read = false;
+            }
         }
-        if (s_active[r] && !first_active) first_active = rule->name;
+        if (commit) s_active[r] = active;
+        if (active && !first_active) first_active = rule->name;
     }
     if (first_active) return first_active;
     return (any_enabled && all_read) ? HAZARD_SAFE_VALUE : NULL;
+}
+
+const char *hazard_evaluate(const sensor_value_t *values, size_t n)
+{
+    return evaluate(values, n, true);
+}
+
+const char *hazard_preview(const sensor_value_t *values, size_t n)
+{
+    return evaluate(values, n, false);
 }
