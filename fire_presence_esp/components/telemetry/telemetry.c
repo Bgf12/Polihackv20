@@ -5,6 +5,7 @@
 #include "sensor_registry.h"
 #include "camera_vision.h"
 #include "hazard.h"
+#include "panic_button.h"
 
 #include <stdbool.h>
 #include <stdio.h>
@@ -51,7 +52,8 @@ size_t telemetry_build_report(char *buf, size_t len)
 
     /* hazard (R18) from the same values the report carries; NULL = omit,
      * so the gateway keeps its last hazard */
-    const char *hz = hazard_evaluate(v, count);
+    const char *hz = hazard_evaluate(v, count);   /* always run: keeps the rule latches current */
+    if (panic_button_active()) hz = PANIC_HAZARD_NAME;   /* a pressed button outranks every rule */
     if (hz != s_last_hazard) {
         if (hz) ESP_LOGW(TAG, "hazard -> %s", hz);
         else    ESP_LOGW(TAG, "hazard omitted (a hazard sensor has no fresh reading)");

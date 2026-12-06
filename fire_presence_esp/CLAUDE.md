@@ -42,6 +42,7 @@ node:  camera --YOLO11n--------> people_count ┐
        BLE scan --rules+learn--> ble_count    │
        DHT11, gas -------------> sensors      ├-> report (every 3 s) --mesh--> root
        sensors --HAZARD_RULES--> hazard       ┘
+       panic button (D8) ------> hazard PANIC (20 s, outranks rules)
 root:  reports from all nodes (incl. itself) -> validate -> batch -> UDP -> gateway
 ```
 
@@ -100,8 +101,10 @@ root:  reports from all nodes (incl. itself) -> validate -> batch -> UDP -> gate
 - Gas sensor (placeholder: potentiometer 3V3-GND, wiper): D9 = GPIO8 =
   ADC1 channel 7 (also the SD-slot MISO). Input max ~3.1 V (12 dB
   attenuation); a 5 V gas module needs a divider
-- Compile-time checks reject a sensor pin that collides with a camera pin,
-  two sensors on one pin, and a gas pin that is not ADC1
+- Panic button (R23): D8 = GPIO7 to GND, internal pull-up, press = low
+  (also the SD-slot SCK)
+- Compile-time checks reject a sensor or panic pin that collides with a
+  camera pin, two users of one pin, and a gas pin that is not ADC1
 
 ## Functional requirements
 
@@ -276,10 +279,26 @@ R22. [built] Mesh recovery before reboot (user request 2026-12-06:
       10 s (MESH_RECOVER_RECONNECT_S): drop queued packets and the parent
       link (esp_mesh_disconnect / connect), rejoin, maybe to a better parent;
       40 s (MESH_RECOVER_RESTART_S): restart the mesh stack (esp_mesh_stop,
-      reapply mesh_configure(), esp_mesh_start): frees all mesh queues and
-      buffers without a reboot (camera, BLE learning, sensors keep running);
+      esp_mesh_init again (stop also de-initialises the mesh on IDF 5.5),
+      mesh_configure(), esp_mesh_start): frees all mesh queues and buffers
+      without a reboot (camera, BLE learning, sensors keep running); a
+      failed restart is retried every MESH_RECOVER_RETRY_S (10 s); while
+      the mesh is down the rx task polls only every 1 s (each poll makes
+      the library log "mesh is not inited");
       120 s: the R21 no-data watchdog reboots (last resort).
     The first successful send resets the ladder ("sending works again").
+R23. [built] Panic button (user request 2026-12-06): push button on D8
+    (GPIO7) to GND, internal pull-up. Read every PANIC_POLL_MS (20 ms) by
+    an esp_timer (no ISR), pressed = low for PANIC_DEBOUNCE_SAMPLES (3)
+    reads in a row. A press makes the hazard PANIC_HAZARD_NAME ("PANIC")
+    for PANIC_HOLD_S (20 s, configurable); a new press restarts the time;
+    holding the button does not extend it; a button held at boot is not a
+    press. PANIC outranks every HAZARD_RULES entry (the rules keep being
+    evaluated so their latches stay current). The press wakes the report
+    task, so the PANIC report goes out at once, not at the next 3 s tick.
+    Afterwards the normal R18 result follows (SAFE clears it at the gateway;
+    if a hazard sensor has no fresh reading the key is omitted and the
+    gateway keeps PANIC). PANIC_ENABLED 0 removes it.
 
 ## Report format (frozen: do not change without asking)
 
@@ -317,6 +336,8 @@ Firmware rules for this format:
   REPORT_FLOOR (1) when REPORT_FLOOR_ENABLED; `hazard` per R18
 - Never a BLE guess or a fake 0 in people_count under VISION: sending one
   would switch off the gateway's own BLE fallback for that node
+- `hazard` = "PANIC" for PANIC_HOLD_S after a panic button press (R23),
+  otherwise R18
 - `hazard` (R18, user request 2026-12-05): "SAFE" clears alarms at the
   gateway, so it is sent ONLY when every enabled hazard sensor has a fresh
   reading below its threshold; never as a default. Hazard names <= 15
@@ -367,6 +388,7 @@ Components (each with a .h API, no cross-includes of internals):
 | sensor_registry | register, sample_all, get_latest | holds drivers, health, latest values; slow sensors never block get_latest |
 | sensor_drivers | one .c per sensor (sensor_dht11.c, sensor_gas.c, sensor_fake.c) | implement sensor_driver_t |
 | hazard | evaluate(values, n) | R18 rules -> hazard string; pure logic, host-testable, used by telemetry |
+| panic_button | init(on_press), active | R23: D8 button, esp_timer poll + debounce; telemetry turns it into hazard PANIC |
 | telemetry | build_report(buf, len) | builds the node report (format above) from mesh_net, ble_scanner, registry, camera_vision |
 | uplink | init, set_active, submit | root only: validate, batch, UDP send, read replies |
 | capture_http | start | R20: esp_http_server, GET /capture[?id=] -> local camera or capture_relay |
@@ -498,6 +520,10 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 - More than 32 nodes evicts rooms at the gateway (out of scope)
 - Hazard latching: a "SAFE" sent by mistake clears a real alarm (hence
   the R18 rule: SAFE only with fresh readings from every hazard sensor)
+- Panic button (R23): while PANIC is sent it hides a FIRE/SMOKE alarm of
+  the same room (the gateway holds one hazard per room); FIRE/SMOKE return
+  after PANIC_HOLD_S. A loose wire to GND looks like a press. PANIC lasts
+  only 20 s at the gateway if the next report says SAFE
 - FIRE from a DHT11: it measures air at the node, reads at most ~50 °C and
   reacts slowly; it is a demo trigger, not a fire detector
 - Gas thresholds are in placeholder millivolts; a real sensor (e.g. MQ-2)
@@ -591,7 +617,7 @@ two fixes freed ~40 KB, and vision now runs. Rules that keep it working:
 ## Stages and process
 
 Done: 1 (mesh), 2 (BLE), 3 (combined report over mesh), 3b (sensor registry),
-3c (DHT11), gas sensor + hazards (R18), BLE filter (R19), picture on request (R20), watchdogs (R21), mesh recovery (R22) (all built, not yet on hardware), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
+3c (DHT11), gas sensor + hazards (R18), BLE filter (R19), picture on request (R20), watchdogs (R21), mesh recovery (R22), panic button (R23) (all built, not yet on hardware), 4b (uplink: validation, batching, UDP, replies), vision (YOLO11n,
 dual-core, memory fixes; user reports "kind of accurate occupancy").
 To do: 4a (gateway_discovery, R9), 4c (offline children R10 and root
 changeover check), 5 (diagnostics and hardening).

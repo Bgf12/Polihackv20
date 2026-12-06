@@ -37,6 +37,8 @@ static uint32_t now_ms32(void)   /* never 0, so 0 can mean "not failing" */
     return t ? t : 1;
 }
 static bool     s_heap_low;
+static volatile bool s_restarting;     /* R22 mesh restart running or not yet succeeded */
+static uint32_t s_restart_try_ms;
 static uint32_t s_reconnects, s_restarts;
 
 static void update_root_state(void)
@@ -59,6 +61,7 @@ static void mesh_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
     switch (id) {
     case MESH_EVENT_STARTED:
         s_started = true;
+        s_restarting = false;
         ESP_LOGI(TAG, "mesh started, id " MACSTR, MAC2STR(s_mesh_id));
         break;
     case MESH_EVENT_STOPPED:
@@ -143,7 +146,9 @@ static void mesh_rx_task(void *arg)
         esp_err_t err = esp_mesh_recv(&from, &data, portMAX_DELAY, &flag, NULL, 0);
         if (err != ESP_OK) {
             ESP_LOGD(TAG, "recv: %s", esp_err_to_name(err));
-            vTaskDelay(pdMS_TO_TICKS(100));
+            /* mesh stopped (R22 restart): every call makes the library print
+             * "mesh is not inited", so poll slowly until it is back */
+            vTaskDelay(pdMS_TO_TICKS(s_started ? 100 : MESH_RX_IDLE_POLL_MS));
             continue;
         }
         if (s_is_root) {
@@ -300,8 +305,46 @@ static void log_memory(const char *why)
              ap.rssi, s_layer);
 }
 
+/* Stop and start the mesh stack. esp_mesh_stop() also un-initialises the
+ * mesh on this ESP-IDF version, so init (and the settings) are redone. */
+static void mesh_restart(void)
+{
+    s_restarting = true;
+    s_restart_try_ms = now_ms32();
+    esp_err_t e = ESP_OK;
+    if (s_started) {
+        e = esp_mesh_stop();
+        vTaskDelay(pdMS_TO_TICKS(MESH_RECOVER_GAP_MS));
+    }
+    const char *step = "stop";
+    if (e == ESP_OK) {
+        step = "configure";
+        e = mesh_configure();
+        if (e != ESP_OK) {   /* typically ESP_ERR_MESH_NOT_INIT after stop */
+            step = "init";
+            e = esp_mesh_init();
+            if (e == ESP_OK) { step = "configure"; e = mesh_configure(); }
+        }
+    }
+    if (e == ESP_OK) { step = "start"; e = esp_mesh_start(); }
+    if (e == ESP_OK) {
+        ESP_LOGW(TAG, "mesh restarted (internal RAM free now %u)",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    } else {
+        ESP_LOGE(TAG, "mesh restart failed at %s: %s; retrying in %d s", step,
+                 esp_err_to_name(e), MESH_RECOVER_RETRY_S);
+    }
+}
+
 void mesh_net_check_health(void)
 {
+    if (s_restarting) {
+        /* the mesh is down after our own restart: keep trying, never stay down */
+        if (!s_started && now_ms32() - s_restart_try_ms >= MESH_RECOVER_RETRY_S * 1000) {
+            mesh_restart();
+        }
+        return;
+    }
     if (!s_started || s_is_root) {   /* root problems are the uplink's (watchdog) */
         s_stage = 0;
         return;
@@ -340,13 +383,8 @@ void mesh_net_check_health(void)
     } else if (s_stage == 2 && failing_ms >= MESH_RECOVER_RESTART_S * 1000) {
         log_memory("still failing: restarting the mesh stack (frees all its queues, no reboot)");
         s_restarts++;
-        esp_err_t e = esp_mesh_stop();
-        vTaskDelay(pdMS_TO_TICKS(MESH_RECOVER_GAP_MS));
-        if (e == ESP_OK) e = mesh_configure();
-        if (e == ESP_OK) e = esp_mesh_start();
-        ESP_LOGW(TAG, "mesh restart: %s (internal RAM free now %u)", esp_err_to_name(e),
-                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
-        s_stage = 3;   /* next and last step: the no-data watchdog reboot */
+        s_stage = 3;
+        mesh_restart();   /* next and last step: the no-data watchdog reboot */
     }
 }
 
