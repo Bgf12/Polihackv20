@@ -255,6 +255,23 @@
 #define CAPTURE_RELAY_SEND_RETRIES 20     /* per chunk, when the mesh queue is full */
 #define CAPTURE_RELAY_RETRY_MS    20
 
+/* ===== Watchdogs (R21): a node that hangs or stops sending restarts =====
+ * Hang: ESP-IDF task watchdog, reset on timeout (sdkconfig.defaults:
+ * CONFIG_ESP_TASK_WDT_PANIC=y, CONFIG_ESP_TASK_WDT_TIMEOUT_S=20). Watched:
+ * report, sensors, uplink tasks and both idle tasks (20 s, because one
+ * inference keeps both cores busy for seconds).
+ * No data: nothing sent for NODE_WD_NO_SEND_S -> log the mesh state and
+ * restart. Node: a report accepted by the mesh parent counts. Root: a
+ * datagram sent to the gateway counts (so a root that lost the router
+ * restarts and the mesh can elect another). Each consecutive no-data
+ * restart doubles the limit up to NODE_WD_BACKOFF_MAX_S, so a long router
+ * outage does not reboot the mesh every two minutes; the first data sent
+ * resets it. */
+#define NODE_WD_ENABLED           1
+#define NODE_WD_NO_SEND_S         120   /* > mesh (re)join and root election time */
+#define NODE_WD_BACKOFF_MAX_S     1800
+#define NODE_WD_ROOT_NEEDS_UPLINK 1     /* 0: root restarts only on a hang, never for no data */
+
 /* ===== Tasks: the ONE place for stack sizes, priorities and cores ======
  * Task           Stack   Prio  Core  Owner
  * vision         12288   1     1     camera_vision (model load, capture, YOLO11n);
@@ -340,4 +357,6 @@ _Static_assert(BLE_LEARN_FORGET_S > BLE_LEARN_STATIONARY_S && BLE_LEARN_FORGET_S
                "a learned fixture must outlive the time it took to learn");
 _Static_assert(CAPTURE_JPEG_QUALITY >= 1 && CAPTURE_JPEG_QUALITY <= 100, "JPEG quality 1..100");
 _Static_assert(CAPTURE_HTTP_TASK_PRIO < REPORT_TASK_PRIO, "picture requests must not delay reports");
+_Static_assert(NODE_WD_NO_SEND_S >= 4 * REPORT_INTERVAL_MS / 1000 && NODE_WD_BACKOFF_MAX_S >= NODE_WD_NO_SEND_S,
+               "no-data limit must cover several report periods; max >= base");
 _Static_assert(BLE_LEARNED_MAX >= 1 && BLE_LEARNED_MAX <= 255, "learned table size");

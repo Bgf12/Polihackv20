@@ -15,3 +15,5 @@ esp_err_t uplink_init(void);
 void      uplink_set_active(bool active);
 /* Queue one contract A message (copied). Drops silently if inactive/full. */
 esp_err_t uplink_submit(const uint8_t *data, size_t len);
+/* Datagrams handed to the network so far (liveness watchdog on the root). */
+uint32_t  uplink_datagrams_sent(void);

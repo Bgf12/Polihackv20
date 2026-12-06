@@ -65,8 +65,11 @@ CONFIG_COCO_DETECT_MODEL_IN_FLASH_RODATA=y
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 # full CPU speed (default is 160 MHz); Espressif's latencies assume 240
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
-# one inference keeps both cores busy for seconds; warn only after 10 s
-CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+# Task watchdog (R21): a hung task or a starved idle task RESETS the chip
+# (it only printed before). 20 s because one inference keeps both cores
+# busy for seconds; must stay well above the measured infer= time.
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=20
 
 # ---- Compiler: -O2 (faster inference). Also avoids a GCC 14.2 internal
 # compiler error in esp_lcd_panel_rgb.c that the default -Og triggers ----

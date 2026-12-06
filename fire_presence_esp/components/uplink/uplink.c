@@ -8,6 +8,7 @@
 #include <stdarg.h>
 #include <fcntl.h>
 #include "esp_log.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "cJSON.h"
 #include "lwip/sockets.h"
@@ -254,11 +255,15 @@ static void log_stats(void)
              (unsigned long)s_dropped, (unsigned long)s_bad_msgs);
 }
 
+uint32_t uplink_datagrams_sent(void) { return s_dgrams_sent; }
+
 static void uplink_task(void *arg)
 {
     uplink_msg_t m;
     char room[UPLINK_ROOM_MAX_LEN];
+    esp_task_wdt_add(NULL);   /* a hung uplink resets the chip (task watchdog) */
     for (;;) {
+        esp_task_wdt_reset();   /* every pass is <= UPLINK_RETRY_MS */
         if (!s_active) {
             teardown();
             vTaskDelay(pdMS_TO_TICKS(UPLINK_POLL_MS));

@@ -103,6 +103,22 @@ Every report, node to root and root to gateway, is the gateway's room object:
   light changes over a day. `VISION_LOCK_AUTO_CONTROLS 1` freezes them after
   the boot warm-up.
 
+## Watchdogs
+
+A node restarts itself when something is stuck:
+
+- a task hangs (report, sensors, uplink) or a core is busy for more than
+  20 s: the task watchdog resets the chip;
+- it has sent no data for 120 s (`NODE_WD_NO_SEND_S`): a normal node
+  counts reports its mesh parent accepted, the root counts datagrams sent
+  to the gateway. Repeated restarts wait longer each time (240 s, 480 s,
+  ... up to 30 min), so a router outage does not reboot the mesh every
+  two minutes.
+
+After every boot the log says why the previous run ended
+(`watchdog: previous run ended: ...`). `NODE_WD_ENABLED 0` switches the
+no-data restart off for debugging.
+
 ## Picture on request
 
 Open `http://<root IP>/capture?id=node-11EE94` in a browser (or
