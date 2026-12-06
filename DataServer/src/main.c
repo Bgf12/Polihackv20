@@ -33,6 +33,7 @@
 #include "app_config.h"
 #include "debug_log.h"
 #include "ethernetif.h"
+#include "event_log.h"
 #include "map_store.h"
 #include "net_server.h"
 #include "mem_stats.h"
@@ -103,6 +104,7 @@ int main(void)
     /* Seed LwIP's rand() (DHCP xid, mDNS, TCP ISN) from the unique device ID. */
     srand(HAL_GetUIDw0() ^ HAL_GetUIDw1() ^ HAL_GetUIDw2() ^ SysTick->VAL);
 
+    event_log_add(EV_INFO, "system", EV_NO_ROOM, EV_NO_FLOOR, "Gateway started (firmware %s)", GATEWAY_FW_VERSION);
     room_state_init();
     map_store_init();
     persist_init(HAL_GetTick());   /* restore saved floor plan + room placements */

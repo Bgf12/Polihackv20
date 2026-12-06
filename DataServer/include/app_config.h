@@ -79,8 +79,14 @@
 #ifndef ROOM_RAW_MAX
 #define ROOM_RAW_MAX              320          /* last raw telemetry object kept per room (Properties view) */
 #endif
+#ifndef EVENT_LOG_SIZE
+#define EVENT_LOG_SIZE            200          /* events kept in RAM; the oldest is overwritten */
+#endif
+#ifndef EVENT_LOG_TEXT_MAX
+#define EVENT_LOG_TEXT_MAX        86           /* bytes of text per event */
+#endif
 #ifndef ROOM_STALE_TIMEOUT_MS
-#define ROOM_STALE_TIMEOUT_MS     15000u       /* no update for this long -> stale */
+#define ROOM_STALE_TIMEOUT_MS     60000u       /* no update for this long -> stale */
 #endif
 
 /* ------------------------------------------------------------------------- */
