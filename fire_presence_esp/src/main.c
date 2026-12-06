@@ -9,6 +9,8 @@
 #include "sensor_table.h"
 #include "telemetry.h"
 #include "uplink.h"
+#include "capture_http.h"
+#include "capture_relay.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_heap_caps.h"
@@ -25,8 +27,18 @@ static TaskHandle_t s_report_task, s_sensor_task, s_serial_task;
 
 static void on_root_rx(const uint8_t mac[6], const uint8_t *data, size_t len)
 {
+    if (capture_relay_is_msg(data, len)) {   /* R20 picture chunk, not a report */
+        capture_relay_on_root_rx(mac, data, len);
+        return;
+    }
     ESP_LOGD(TAG, "ROOT RX %02x:%02x:%02x: %.*s", mac[3], mac[4], mac[5], (int)len, (const char *)data);
     uplink_submit(data, len);
+}
+
+/* non-root: messages from the root (today only R20 picture requests) */
+static void on_node_rx(const uint8_t mac[6], const uint8_t *data, size_t len)
+{
+    capture_relay_on_node_rx(mac, data, len);
 }
 
 static void on_root_changed(bool is_root)
@@ -58,6 +70,16 @@ static void report_task(void *arg)
     for (;;) {
         int jitter = (int)(esp_random() % (2 * REPORT_JITTER_MS + 1)) - REPORT_JITTER_MS;
         vTaskDelay(pdMS_TO_TICKS(REPORT_INTERVAL_MS + jitter));
+
+        /* BLE learning (R19): only a healthy camera seeing nobody means "empty" */
+        vision_snapshot_t vs;
+        camera_vision_get_snapshot(&vs);
+        ble_scanner_set_room_empty(vs.healthy && vs.occupancy == 0);
+
+        /* R20: the picture server needs a LAN IP, which only the root has.
+         * Started here, not in the IP event, to keep it off the small event
+         * loop stack; starts once, then this call does nothing */
+        if (CAPTURE_HTTP_ENABLED && s_root_has_ip && mesh_net_is_root()) capture_http_start();
 
         size_t n = telemetry_build_report(buf, sizeof(buf));
         if (n == 0) continue;
@@ -94,17 +116,27 @@ static void serial_json_task(void *arg)
         vTaskDelayUntil(&last, pdMS_TO_TICKS(SERIAL_JSON_PERIOD_MS));
         vision_snapshot_t v;
         camera_vision_get_snapshot(&v);
+        ble_scanner_stats_t b;
+        ble_scanner_get_stats(&b);
+        /* per-class BLE counts, for debugging the filter (R19) */
+        char ble[224];
+        snprintf(ble, sizeof(ble),
+                 "\"ble\":{\"personal\":%u,\"computer\":%u,\"unknown\":%u,\"learned\":%u,"
+                 "\"fixture\":%u,\"accessory\":%u,\"tag\":%u,\"total\":%u,"
+                 "\"known_fixtures\":%u,\"learning\":%s}",
+                 b.personal, b.computer, b.unknown, b.learned, b.fixture, b.accessory, b.tag,
+                 b.total, b.learned_addrs + b.learned_fps, b.learning ? "true" : "false");
         if (v.healthy) {
-            printf("{\"occupancy\":%lu,\"ble_count\":%u,\"inference_ms\":%lu,\"vision_age_ms\":%lu,"
+            printf("{\"occupancy\":%lu,\"ble_count\":%u,%s,\"inference_ms\":%lu,\"vision_age_ms\":%lu,"
                    "\"frames\":%lu,\"heap\":%u}\n",
-                   (unsigned long)v.occupancy, ble_scanner_get_count(),
+                   (unsigned long)v.occupancy, b.counted, ble,
                    (unsigned long)v.inference_ms, (unsigned long)v.age_ms, (unsigned long)v.frames,
                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         } else {   /* no fake zeros: vision fields omitted when unhealthy; say why instead */
             printf("{\"vision\":\"unhealthy\",\"vision_state\":\"%s\",\"state_ms\":%lu,"
-                   "\"vision_detail\":\"%s\",\"ble_count\":%u,\"heap\":%u}\n",
+                   "\"vision_detail\":\"%s\",\"ble_count\":%u,%s,\"heap\":%u}\n",
                    camera_vision_state_name(v.state), (unsigned long)v.state_ms, v.detail,
-                   ble_scanner_get_count(), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+                   b.counted, ble, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
         }
         if (++ticks * SERIAL_JSON_PERIOD_MS >= DIAG_LOG_PERIOD_MS) {
             ticks = 0;
@@ -146,6 +178,7 @@ void app_main(void)
         .on_root_rx = on_root_rx,
         .on_root_changed = on_root_changed,
         .on_root_ip = on_root_ip,
+        .on_node_rx = on_node_rx,
     };
     ESP_ERROR_CHECK(uplink_init());
     ESP_ERROR_CHECK(mesh_net_init(&cb));

@@ -16,6 +16,9 @@ typedef struct {
     void (*on_root_changed)(bool is_root);
     /* Root only: the root got (true) or lost (false) its IP on the router. */
     void (*on_root_ip)(bool has_ip);
+    /* Non-root only: a message addressed to this node (sent by the root
+     * with mesh_net_send_to_node). Runs on the mesh_rx task: keep it short. */
+    void (*on_node_rx)(const uint8_t from_mac[6], const uint8_t *data, size_t len);
 } mesh_net_callbacks_t;
 
 typedef struct {
@@ -37,6 +40,12 @@ esp_err_t   mesh_net_start(void);
 /* Send one message toward the root. Non-fatal failure (R6): returns an
  * error code and logs at debug level. On the root, delivers locally. */
 esp_err_t   mesh_net_send_to_root(const uint8_t *data, size_t len);
+
+/* Root only: send one message (<= MESH_RX_BUF_SIZE bytes) to one node. */
+esp_err_t   mesh_net_send_to_node(const uint8_t mac[6], const uint8_t *data, size_t len);
+/* Root only: find a node of the mesh by its ID ("node-XXXXXX", hex case
+ * ignored) in the routing table. Fills mac and returns true if found. */
+bool        mesh_net_find_node(const char *node_id, uint8_t mac[6]);
 
 bool        mesh_net_is_root(void);
 const char *mesh_net_node_id(void);   /* "node-XXXXXX", valid after init */

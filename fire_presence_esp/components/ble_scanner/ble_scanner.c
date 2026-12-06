@@ -1,10 +1,13 @@
 #include "ble_scanner.h"
 #include "config.h"
+#include "ble_filter.h"
 
 #include <string.h>
 #include <stdbool.h>
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_heap_caps.h"
+#include "esp_memory_utils.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "nimble/nimble_port.h"
@@ -14,70 +17,61 @@
 
 static const char *TAG = "ble_scanner";
 
-typedef struct {
-    ble_addr_t addr;       /* type + 6 bytes; RAM only */
-    int64_t    last_ms;    /* 0 = free slot */
-} ble_entry_t;
+#define STR_(x) #x
+#define STR(x)  STR_(x)
 
-static ble_entry_t s_table[BLE_TABLE_SIZE];
+static ble_filter_t *s_f;           /* device table + learned fixtures (PSRAM) */
 static SemaphoreHandle_t s_lock;
 static StaticSemaphore_t s_lock_buf;
 static uint8_t s_own_addr_type;
 static volatile bool s_want_scan;
-static uint32_t s_evictions;
 
-static inline int64_t now_ms(void) { return esp_timer_get_time() / 1000; }
+static inline uint32_t now_ms(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
 
-static void table_seen(const ble_addr_t *addr)
+static void on_advert(const struct ble_gap_disc_desc *d)
 {
-    int64_t now = now_ms();
-    int64_t expiry = (int64_t)BLE_EXPIRY_S * 1000;
-    int free_idx = -1, oldest_idx = 0;
-    bool evict = false;
-
+    if (!s_f) return;
+    uint32_t now = now_ms();
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    for (int i = 0; i < BLE_TABLE_SIZE; i++) {
-        ble_entry_t *e = &s_table[i];
-        if (e->last_ms != 0 && ble_addr_cmp(&e->addr, addr) == 0) {
-            e->last_ms = now;
-            xSemaphoreGive(s_lock);
-            return;
-        }
-        if (free_idx < 0 && (e->last_ms == 0 || now - e->last_ms >= expiry)) {
-            free_idx = i;
-        }
-        if (e->last_ms < s_table[oldest_idx].last_ms) {
-            oldest_idx = i;
-        }
-    }
-    if (free_idx < 0) {          /* table full: evict oldest (R2) */
-        free_idx = oldest_idx;
-        evict = true;
-        s_evictions++;
-    }
-    s_table[free_idx].addr = *addr;
-    s_table[free_idx].last_ms = now;
-    uint32_t ev = s_evictions;
+    bool evicted = ble_filter_seen(s_f, d->addr.type, d->addr.val, d->event_type,
+                                   d->data, d->length_data, d->rssi, now);
+    uint32_t ev = s_f->evictions;
     xSemaphoreGive(s_lock);
-
-    if (evict && (ev == 1 || ev % BLE_EVICT_LOG_EVERY == 0)) {
+    if (evicted && (ev == 1 || ev % BLE_EVICT_LOG_EVERY == 0)) {
         ESP_LOGW(TAG, "table full (%d), evicted oldest (total evictions %lu)",
                  BLE_TABLE_SIZE, (unsigned long)ev);
     }
 }
 
+void ble_scanner_get_stats(ble_scanner_stats_t *out)
+{
+    if (!s_f) { memset(out, 0, sizeof(*out)); return; }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    ble_filter_stats(s_f, now_ms(), out);
+    xSemaphoreGive(s_lock);
+}
+
 uint16_t ble_scanner_get_count(void)
 {
-    if (!s_lock) return 0;
-    int64_t now = now_ms();
-    int64_t expiry = (int64_t)BLE_EXPIRY_S * 1000;
-    uint16_t n = 0;
+    ble_scanner_stats_t st;
+    ble_scanner_get_stats(&st);
+    return st.counted;
+}
+
+void ble_scanner_set_room_empty(bool empty)
+{
+    if (!s_f) return;
+    uint32_t now = now_ms();
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    for (int i = 0; i < BLE_TABLE_SIZE; i++) {
-        if (s_table[i].last_ms != 0 && now - s_table[i].last_ms < expiry) n++;
-    }
+    bool was = s_f->empty;
+    ble_filter_set_room_empty(s_f, empty, now);
+    uint32_t cam = s_f->learned_camera, stat = s_f->learned_stationary;
     xSemaphoreGive(s_lock);
-    return n;
+    if (was != empty) {
+        ESP_LOGI(TAG, "room %s (camera); fixtures learned so far: camera %lu, stationary %lu",
+                 empty ? "empty: learning after " STR(BLE_LEARN_EMPTY_S) " s" : "occupied: learning paused",
+                 (unsigned long)cam, (unsigned long)stat);
+    }
 }
 
 static int gap_event(struct ble_gap_event *ev, void *arg);
@@ -105,7 +99,7 @@ static int gap_event(struct ble_gap_event *ev, void *arg)
 {
     switch (ev->type) {
     case BLE_GAP_EVENT_DISC:
-        if (ev->disc.rssi > BLE_RSSI_MIN_DBM) table_seen(&ev->disc.addr);   /* weaker: ignored */
+        if (ev->disc.rssi > BLE_RSSI_MIN_DBM) on_advert(&ev->disc);   /* weaker: ignored */
         break;
     case BLE_GAP_EVENT_DISC_COMPLETE:   /* e.g. stopped by the stack: restart */
         ESP_LOGI(TAG, "scan complete (reason %d), restarting", ev->disc_complete.reason);
@@ -141,7 +135,21 @@ static void host_task(void *arg)
 esp_err_t ble_scanner_init(void)
 {
     s_lock = xSemaphoreCreateMutexStatic(&s_lock_buf);
-    memset(s_table, 0, sizeof(s_table));
+    /* the table is ~10 KB: PSRAM keeps it out of scarce internal RAM. Only
+     * the NimBLE host and normal tasks touch it, never an ISR */
+    if (BLE_TABLE_IN_PSRAM) s_f = heap_caps_calloc(1, sizeof(*s_f), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!s_f) s_f = heap_caps_calloc(1, sizeof(*s_f), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!s_f) {
+        ESP_LOGE(TAG, "no memory for the device table (%u bytes)", (unsigned)sizeof(*s_f));
+        return ESP_ERR_NO_MEM;
+    }
+    ble_filter_init(s_f);
+    ESP_LOGI(TAG, "filter: table %u bytes in %s; count unknown=%d computers=%d accessories=%d tags=%d; "
+             "learn empty %d s, stationary %d s, forget %d s%s",
+             (unsigned)sizeof(*s_f), esp_ptr_external_ram(s_f) ? "PSRAM" : "internal RAM",
+             BLE_COUNT_UNKNOWN, BLE_COUNT_COMPUTERS, BLE_COUNT_ACCESSORIES, BLE_COUNT_TAGS,
+             BLE_LEARN_EMPTY_S, BLE_LEARN_STATIONARY_S, BLE_LEARN_FORGET_S,
+             BLE_LEARN_DEMO ? " (DEMO times)" : "");
 
     esp_err_t err = nimble_port_init();
     if (err != ESP_OK) {

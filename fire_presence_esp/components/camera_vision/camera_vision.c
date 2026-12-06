@@ -3,6 +3,7 @@
 #include "vision_infer.h"
 #include "vision_model.h"
 
+#include <stdlib.h>
 #include <string.h>
 #include "esp_camera.h"
 #include "esp_psram.h"
@@ -11,6 +12,8 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/semphr.h"
+#include "img_converters.h"
 
 static const char *TAG = "vision";
 
@@ -22,6 +25,26 @@ static bool              s_cam_ok;
 static TaskHandle_t      s_task;
 
 static inline int64_t now_us(void) { return esp_timer_get_time(); }
+
+/* ---- picture on request (R20) ----
+ * Hand-off between the requester (HTTP task) and the vision task. The state
+ * lives under a spinlock so a requester that times out can leave safely:
+ * the vision task then frees the picture itself. */
+typedef enum { CAP_IDLE, CAP_PENDING, CAP_BUSY, CAP_DONE, CAP_ABANDONED } cap_state_t;
+static portMUX_TYPE       s_cap_lock = portMUX_INITIALIZER_UNLOCKED;
+static cap_state_t        s_cap_state;
+static uint8_t           *s_cap_buf;
+static size_t             s_cap_len;
+static esp_err_t          s_cap_err;
+static SemaphoreHandle_t  s_cap_req;     /* requester -> vision (a semaphore, not a task
+                                            notification: esp-dl's workers sync inside
+                                            the vision task during inference) */
+static StaticSemaphore_t  s_cap_req_buf;
+static SemaphoreHandle_t  s_cap_done;    /* vision -> requester */
+static StaticSemaphore_t  s_cap_done_buf;
+static SemaphoreHandle_t  s_cap_mutex;   /* one request at a time */
+static StaticSemaphore_t  s_cap_mutex_buf;
+static uint32_t           s_cap_count;
 
 static void set_state(vision_state_t st, const char *detail)
 {
@@ -121,6 +144,94 @@ static void lock_auto_controls(void)
     ESP_LOGI(TAG, "AEC/AGC/AWB locked after %d ms warm-up", VISION_WARMUP_MS);
 }
 
+/* Vision task only. Takes a fresh frame (the queued one is stale) and
+ * encodes it; the raw frame goes straight back to the driver. */
+static void serve_capture(void)
+{
+    portENTER_CRITICAL(&s_cap_lock);
+    bool mine = s_cap_state == CAP_PENDING;
+    if (mine) s_cap_state = CAP_BUSY;
+    portEXIT_CRITICAL(&s_cap_lock);
+    if (!mine) return;
+
+    uint8_t *jpg = NULL;
+    size_t len = 0;
+    esp_err_t err = ESP_FAIL;
+    int64_t t0 = now_us();
+    camera_fb_t *fb = esp_camera_fb_get();
+    if (fb) esp_camera_fb_return(fb);
+    fb = esp_camera_fb_get();
+    if (fb) {
+#if CAPTURE_HTTP_ENABLED   /* the JPEG encoder costs ~7.4 KB internal RAM (static tables) */
+        err = frame2jpg(fb, CAPTURE_JPEG_QUALITY, &jpg, &len) ? ESP_OK : ESP_ERR_NO_MEM;
+#else
+        err = ESP_ERR_NOT_SUPPORTED;
+#endif
+        esp_camera_fb_return(fb);
+    }
+    ESP_LOGI(TAG, "capture on request: %s, %u bytes JPEG in %lld ms", esp_err_to_name(err),
+             (unsigned)len, (long long)((now_us() - t0) / 1000));
+
+    portENTER_CRITICAL(&s_cap_lock);
+    bool abandoned = s_cap_state == CAP_ABANDONED;
+    if (abandoned) {
+        s_cap_state = CAP_IDLE;
+    } else {
+        s_cap_buf = jpg;
+        s_cap_len = len;
+        s_cap_err = err;
+        s_cap_state = CAP_DONE;
+    }
+    portEXIT_CRITICAL(&s_cap_lock);
+    if (abandoned) free(jpg);          /* requester gave up: nobody gets it */
+    else           xSemaphoreGive(s_cap_done);
+}
+
+/* Sleep for ms, but serve picture requests meanwhile (vision task only). */
+static void wait_serving(int64_t ms)
+{
+    int64_t deadline = now_us() + ms * 1000;
+    for (;;) {
+        int64_t left = (deadline - now_us()) / 1000;
+        if (left <= 0) return;
+        if (xSemaphoreTake(s_cap_req, pdMS_TO_TICKS(left)) == pdTRUE) serve_capture();
+    }
+}
+
+esp_err_t camera_vision_capture_jpeg(uint32_t timeout_ms, uint8_t **jpg, size_t *len)
+{
+    *jpg = NULL;
+    *len = 0;
+    if (!s_cam_ok || !s_task || !s_cap_mutex) return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(s_cap_mutex, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) return ESP_ERR_TIMEOUT;
+
+    xSemaphoreTake(s_cap_done, 0);     /* drop a signal left by an abandoned request */
+    portENTER_CRITICAL(&s_cap_lock);
+    s_cap_state = CAP_PENDING;
+    portEXIT_CRITICAL(&s_cap_lock);
+    xSemaphoreGive(s_cap_req);
+
+    bool signalled = xSemaphoreTake(s_cap_done, pdMS_TO_TICKS(timeout_ms)) == pdTRUE;
+    esp_err_t err = ESP_ERR_TIMEOUT;
+    portENTER_CRITICAL(&s_cap_lock);
+    if (s_cap_state == CAP_DONE) {     /* also catches a result that raced the timeout */
+        *jpg = s_cap_buf;
+        *len = s_cap_len;
+        err = s_cap_err;
+        s_cap_buf = NULL;
+        s_cap_state = CAP_IDLE;
+    } else if (s_cap_state == CAP_PENDING) {
+        s_cap_state = CAP_IDLE;         /* never picked up: withdraw */
+    } else if (s_cap_state == CAP_BUSY) {
+        s_cap_state = CAP_ABANDONED;    /* vision frees it when done */
+    }
+    portEXIT_CRITICAL(&s_cap_lock);
+    (void)signalled;
+    if (err == ESP_OK) s_cap_count++;
+    xSemaphoreGive(s_cap_mutex);
+    return err;
+}
+
 static void publish(bool ok, uint32_t people, uint32_t infer_ms, uint32_t frames)
 {
     portENTER_CRITICAL(&s_snap_lock);
@@ -153,7 +264,7 @@ static void vision_task(void *arg)
     log_budget("after model load");
 
     set_state(VISION_ST_WARMING_UP, NULL);
-    vTaskDelay(pdMS_TO_TICKS(VISION_WARMUP_MS));   /* auto exposure settles meanwhile */
+    wait_serving(VISION_WARMUP_MS);   /* auto exposure settles meanwhile */
     if (VISION_LOCK_AUTO_CONTROLS) lock_auto_controls();
 
     uint32_t frames = 0;
@@ -194,13 +305,17 @@ static void vision_task(void *arg)
 
         /* start-to-start period; always sleep a little even after an overrun */
         int64_t left_ms = (int64_t)VISION_CAPTURE_PERIOD_MS - (now_us() - t0) / 1000;
-        vTaskDelay(pdMS_TO_TICKS(left_ms > VISION_MIN_YIELD_MS ? left_ms : VISION_MIN_YIELD_MS));
+        /* picture requests are served here, between inferences */
+        wait_serving(left_ms > VISION_MIN_YIELD_MS ? left_ms : VISION_MIN_YIELD_MS);
     }
 }
 
 esp_err_t camera_vision_start(void)
 {
     if (!s_cam_ok) return ESP_ERR_INVALID_STATE;
+    s_cap_req = xSemaphoreCreateBinaryStatic(&s_cap_req_buf);
+    s_cap_done = xSemaphoreCreateBinaryStatic(&s_cap_done_buf);
+    s_cap_mutex = xSemaphoreCreateMutexStatic(&s_cap_mutex_buf);
     /* stack in PSRAM: allowed because this task never writes flash (the only
      * time a PSRAM stack is unreachable is while the flash cache is off) */
     if (xTaskCreatePinnedToCoreWithCaps(vision_task, "vision", VISION_TASK_STACK, NULL,

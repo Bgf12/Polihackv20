@@ -4,4 +4,4 @@ file(GLOB driver_srcs "${CMAKE_CURRENT_LIST_DIR}/*.c")
 idf_component_register(SRCS ${driver_srcs}
                        # common peripheral drivers, listed once so a new driver stays "one file"
                        PRIV_REQUIRES app_config sensor_registry
-                                     esp_driver_gpio esp_driver_rmt esp_timer)
+                                     esp_driver_gpio esp_driver_rmt esp_adc esp_timer)
