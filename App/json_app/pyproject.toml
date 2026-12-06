@@ -42,3 +42,6 @@ copyright = "Copyright (C) 2023-2026 by Flet"
 
 [tool.flet.app]
 path = "src"
+
+[tool.flet.android.manifest_application]
+usesCleartextTraffic = "true"

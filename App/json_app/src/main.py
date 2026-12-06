@@ -1,4 +1,5 @@
 import asyncio
+import math
 import re
 import time
 
@@ -28,15 +29,30 @@ STATE_COLORS = {
 
 DEFAULT_VIEWBOX = [0.0, 0.0, 800.0, 600.0]
 
-# ---------- base sizes (at scale 1.0) ----------
-# The app multiplies all of these by a factor that follows the screen size.
+# ---------- sizes (in logical pixels; they stay the same when the window is resized) ----------
 PANEL_WIDTH = 140      # floor list on the left
 STRIP_HEIGHT = 46      # floor list along the top (narrow screens)
 STATUS_HEIGHT = 52     # top bar
 PLAN_PADDING = 12      # empty space around the plan
 DETAILS_WIDTH = 280    # room details panel
+PRIORITY_WIDTH = 270   # priority list on the right
 EXTRA_MARGIN = 0       # raise this (for example 20) if the plan is cut off at the edges
-COMPACT_BELOW = 700    # screens narrower than this (in px) use the compact layout
+COMPACT_BELOW = 900    # screens narrower than this (in px) use the compact layout
+
+# ---------- the camera in the details panel ----------
+# One picture is taken each time a room's details are opened, and no more after that.
+CAMERA_TIMEOUT = 15    # seconds to wait for the camera's picture
+
+# ---------- the emergency priority list ----------
+# The same calculation as the gateway's own web page (emergencyPlan in web_page.h),
+# so the app and the page always show the same order. See emergency_plan() below.
+# Each entry gets a level for its color (like the page's pc / ph / pm / px):
+#   "c" people inside, danger 1 or more    (in the hazard)
+#   "h" people inside, danger 0.6 or more  (close to it)
+#   "m" people inside, lower danger
+#   "x" nobody inside (a hazard room to check or put out)
+LEVEL_COLORS = {"c": RED, "h": "#f97316", "m": "#eab308", "x": GREY}
+LEVEL_TEXT = {"c": TEXT, "h": BG, "m": BG, "x": TEXT}   # number color on the badge
 
 
 def building_color(status):
@@ -58,6 +74,26 @@ def find_floor(floors, number):
     return None
 
 
+def same_floor(a, b):
+    """True when two floor numbers are the same floor (0, 0.0 and "0" all match)."""
+    try:
+        return int(float(a)) == int(float(b))
+    except (TypeError, ValueError):
+        return a == b
+
+
+def room_position(room):
+    """The room's (x, y) on its floor plan, or None when it has no position.
+    Like the gateway's page, has_coords decides; if the gateway leaves has_coords
+    out, a room with numbers in x and y counts as placed."""
+    if room.get("has_coords") is False:
+        return None
+    try:
+        return float(room["x"]), float(room["y"])
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def people_source_name(source):
     """Turn the gateway's 'people_source' text into plain words."""
     if source.startswith("people_count"):
@@ -67,17 +103,305 @@ def people_source_name(source):
     return "no data"
 
 
+def ago_text(ms):
+    """850 -> '850 ms', 12300 -> '12.3 s', 180000 -> '3 min' (like the web page)."""
+    ms = ms or 0
+    if ms < 1000:
+        return f"{ms} ms"
+    if ms < 60000:
+        return f"{ms / 1000:.1f} s"
+    return f"{round(ms / 60000)} min"
+
+
+def number_text(value):
+    """25.0 -> '25', 25.5 -> '25.5' (JavaScript prints numbers this way)."""
+    return f"{value:g}" if isinstance(value, float) else str(value)
+
+
+def hazard_profile(hazard):
+    """What a hazard type does: its icon, which way it spreads, what to do there.
+    spread: 'up' (fire, smoke), 'down' (water), 'floor' (stays on its floor),
+    'none' (a panic button: only its own room, and one person needs help)."""
+    hazard = str(hazard or "NONE")
+
+    def has(pattern):
+        return re.search(pattern, hazard) is not None
+
+    if has(r"FIRE|FLAME|BURN"):
+        return {"icon": "🔥", "spread": "up", "act": "EXTINGUISH", "person": False}
+    if has(r"SMOKE"):
+        return {"icon": "💨", "spread": "up", "act": "CHECK", "person": False}
+    if has(r"GAS|^CO2?(_|$)|LPG|METHANE|TOXIC|CHEM"):
+        return {"icon": "☣️", "spread": "floor", "act": "CHECK", "person": False}
+    if has(r"FLOOD|WATER|LEAK"):
+        return {"icon": "🌊", "spread": "down", "act": "CHECK", "person": False}
+    if has(r"PANIC|SOS|HELP|MEDICAL|DURESS|BUTTON|ASSIST"):
+        return {"icon": "🆘", "spread": "none", "act": "RESPOND", "person": True}
+    if has(r"INTRU|BREAK|THREAT|ATTACK|WEAPON|SECURITY"):
+        return {"icon": "🚨", "spread": "floor", "act": "CHECK", "person": False}
+    return {"icon": "⚠️", "spread": "floor", "act": "CHECK", "person": False}
+
+
+def emergency_plan(data):
+    """The firefighters' rescue order, calculated like the gateway's web page.
+
+    Returns None when no room reports a hazard. Otherwise:
+      {"incidents": [...], "entries": [...]}   entries most urgent first.
+
+    How it works:
+    1. Rooms reporting the same hazard type form one incident. Its origin is the
+       room that has reported it the longest (hazard_for_ms).
+    2. Every room gets a danger value from the worst incident near it:
+       in the hazard 1.0 (+0.3 for the origin); same floor 0.35-0.8 (closer on the
+       plan = higher); other floors by how the hazard spreads (fire and smoke
+       go up, water goes down, gas stays on its floor, a panic button only
+       counts in its own room). Bigger incidents (more sensors) multiply it,
+       up to x2. Heat (35 / 50 °C) and a sensor that went silent raise it.
+    3. Occupied rooms always come before empty ones. Among occupied rooms the
+       order is people x danger²; empty rooms are only listed when they report
+       a hazard themselves (to check or put out), the origin first.
+    """
+    floor_names = {f["floor"]: f["floor_name"] for f in data["floors"]}
+
+    def fl(number):
+        return floor_names.get(number, f"floor {number}")
+
+    # rooms without a usable position count as "not on the plan"
+    rooms = []
+    for r in data["rooms"]:
+        r = dict(r)
+        r["hazard"] = str(r.get("hazard") or "NONE")
+        if r.get("x") is None or r.get("y") is None:
+            r["has_coords"] = False
+        rooms.append(r)
+    hazard_rooms = [r for r in rooms if r["hazard"] != "NONE"]
+    if not hazard_rooms:
+        return None
+
+    # 1. incidents: one per hazard type, the longest-running one first
+    groups = {}
+    for room in hazard_rooms:
+        groups.setdefault(room["hazard"], []).append(room)
+    incidents = []
+    for hazard, members in groups.items():
+        members.sort(key=lambda r: r.get("hazard_for_ms") or 0, reverse=True)
+        temps = [r["temp_c"] for r in members if r.get("temp_c") is not None]
+        incidents.append(
+            {
+                "type": hazard,
+                "profile": hazard_profile(hazard),
+                "rooms": members,
+                "origin": members[0],
+                "n": len(members),
+                "floors": sorted({r["floor"] for r in members}),
+                "tmax": max(temps) if temps else None,
+            }
+        )
+    incidents.sort(key=lambda i: i["origin"].get("hazard_for_ms") or 0, reverse=True)
+
+    # the size of each floor plan, from the rooms placed on it (to judge "close")
+    extent = {}
+    for r in rooms:
+        if r.get("has_coords"):
+            e = extent.setdefault(r["floor"], [1e9, 1e9, -1e9, -1e9])
+            e[0] = min(e[0], r["x"])
+            e[1] = min(e[1], r["y"])
+            e[2] = max(e[2], r["x"])
+            e[3] = max(e[3], r["y"])
+
+    def span(floor):
+        e = extent.get(floor)
+        if e is None:
+            return 800
+        return max(300, math.hypot(e[2] - e[0], e[3] - e[1]))
+
+    # 2. the danger of every room
+    entries = []
+    for r in rooms:
+        danger = 0.0
+        nearest = None
+        why = []
+        for inc in incidents:
+            size = min(2, 1 + 0.15 * (inc["n"] - 1))   # more sensors = bigger incident
+            spread = inc["profile"]["spread"]
+            for h in inc["rooms"]:
+                is_origin = h["room_id"] == inc["origin"]["room_id"]
+                if h["room_id"] == r["room_id"]:
+                    value = 1 + (0.3 if is_origin else 0)
+                    if inc["profile"]["person"]:
+                        reason = f"{inc['type']} pressed here - person needs help"
+                    else:
+                        reason = ("ORIGIN of " if is_origin else "IN ") + inc["type"]
+                elif spread == "none":
+                    continue   # a panic button does not endanger other rooms
+                elif h["floor"] == r["floor"]:
+                    if h.get("has_coords") and r.get("has_coords"):
+                        distance = math.hypot(h["x"] - r["x"], h["y"] - r["y"])
+                        closeness = max(0, 1 - distance / span(r["floor"]))
+                        value = 0.35 + 0.45 * closeness
+                        where = " next door" if closeness > 0.6 else " on this floor"
+                        reason = f"{inc['type']}{where} ({h['room_name']})"
+                    else:
+                        value = 0.5
+                        reason = f"{inc['type']} on this floor ({h['room_name']})"
+                else:
+                    df = r["floor"] - h["floor"]   # > 0: this room is above the hazard
+                    n = abs(df)
+                    floors_text = f"{n} floor" + ("s" if n > 1 else "")
+                    if spread == "up":
+                        value = {1: 0.45, 2: 0.3, -1: 0.2}.get(df, 0.1)
+                        if df > 0:
+                            reason = f"{inc['type']} {floors_text} below (smoke rises)"
+                        else:
+                            reason = f"{inc['type']} on {fl(h['floor'])}"
+                    elif spread == "down":
+                        value = {-1: 0.45, -2: 0.3, 1: 0.1}.get(df, 0.05)
+                        if df < 0:
+                            reason = f"{inc['type']} {floors_text} above (water flows down)"
+                        else:
+                            reason = f"{inc['type']} on {fl(h['floor'])}"
+                    else:
+                        value = 0.1
+                        reason = f"{inc['type']} on {fl(h['floor'])}"
+                value *= size
+                if value > danger:
+                    danger = value
+                    nearest = reason
+        if nearest:
+            why.append(nearest)
+
+        for inc in incidents:
+            if inc["n"] > 1 and any(h["room_id"] == r["room_id"] for h in inc["rooms"]):
+                why.append(f"{inc['n']} sensors report {inc['type']}")
+                break
+
+        if danger > 0:
+            # heat and a silent sensor raise rooms a hazard already affects
+            temp = r.get("temp_c")
+            if temp is not None and temp >= 50:
+                danger += 0.3
+                why.append(f"{number_text(temp)} °C")
+            elif temp is not None and temp >= 35:
+                danger += 0.1
+                why.append(f"{number_text(temp)} °C")
+            if r.get("stale") and r.get("reported"):
+                danger += 0.15
+                why.append(
+                    f"sensor silent {ago_text(r.get('last_seen_ago_ms'))}"
+                    " - people count is last known"
+                )
+        danger = min(danger, 3)
+
+        hazard = r.get("hazard", "NONE")
+        people = r.get("people_count") or 0
+        if hazard != "NONE" and hazard_profile(hazard)["person"] and people < 1:
+            people = 1   # a pressed panic button means someone is there
+        if hazard == "NONE" and (people == 0 or danger <= 0):
+            continue   # empty, or not touched by any hazard: not on the list
+
+        is_origin = any(inc["origin"]["room_id"] == r["room_id"] for inc in incidents)
+        act = hazard_profile(hazard)["act"] if hazard != "NONE" else "CHECK"
+
+        # 3. occupied rooms (1 000 000+) always rank above empty ones
+        if people > 0:
+            score = 1e6 + people * danger * danger * 100 + danger
+            level = "c" if danger >= 1 else "h" if danger >= 0.6 else "m"
+        else:
+            score = danger * 100 + (50 if is_origin else 0)
+            level = "x"
+
+        entries.append(
+            {
+                "room": r,
+                "danger": danger,
+                "people": people,
+                "why": why,
+                "is_origin": is_origin,
+                "act": act,
+                "score": score,
+                "level": level,
+            }
+        )
+
+    entries.sort(key=lambda e: e["score"], reverse=True)
+    return {"incidents": incidents, "entries": entries}
+
+
+def incident_lines(incident, floor_names):
+    """The three lines of an incident card, as on the web page."""
+    def fl(number):
+        return floor_names.get(number, f"floor {number}")
+
+    origin = incident["origin"]
+    n = incident["n"]
+    title = (
+        f"{incident['profile']['icon']} {incident['type']} · "
+        + ", ".join(fl(f) for f in incident["floors"])
+    )
+    started = (
+        f"Started in {origin['room_name']} ({fl(origin['floor'])}) "
+        f"{ago_text(origin.get('hazard_for_ms'))} ago"
+    )
+    sensors = f"{n} sensor" + ("s" if n > 1 else "") + " reporting"
+    if incident["tmax"] is not None:
+        sensors += f" · max {number_text(incident['tmax'])} °C"
+    return title, started, sensors
+
+
+def svg_root_tag(svg_text):
+    """The opening <svg ...> tag of the document, or None."""
+    match = re.search(r"<svg\b[^>]*>", svg_text, flags=re.IGNORECASE)
+    return match
+
+
+def svg_size_attribute(tag, name):
+    """A width or height attribute of the <svg> tag as a number ('1200', '1200px').
+    Not 'stroke-width' and the like; sizes in % or mm are not usable here."""
+    match = re.search(
+        r'(?<![\w-])' + name + r'\s*=\s*["\']\s*([0-9]*\.?[0-9]+)\s*(px)?\s*["\']', tag
+    )
+    if match:
+        value = float(match.group(1))
+        if value > 0:
+            return value
+    return None
+
+
 def read_viewbox(svg_text):
-    """Find the viewBox of an SVG: [min_x, min_y, width, height]."""
-    match = re.search(r'viewBox\s*=\s*["\']([^"\']+)["\']', svg_text)
+    """The SVG's coordinate area: [min_x, min_y, width, height].
+    Like the gateway's web page: the viewBox, or else 0 0 width height,
+    or else 800 x 600. The rooms' x and y are positions in this area."""
+    root = svg_root_tag(svg_text)
+    if root is None:
+        return list(DEFAULT_VIEWBOX)
+    tag = root.group(0)
+    match = re.search(r'viewBox\s*=\s*["\']([^"\']+)["\']', tag)
     if match:
         try:
-            numbers = [float(n) for n in re.split(r"[ ,]+", match.group(1).strip())]
+            numbers = [float(n) for n in re.split(r"[\s,]+", match.group(1).strip())]
             if len(numbers) == 4 and numbers[2] > 0 and numbers[3] > 0:
                 return numbers
         except ValueError:
             pass
+    width = svg_size_attribute(tag, "width")
+    height = svg_size_attribute(tag, "height")
+    if width and height:
+        return [0.0, 0.0, width, height]
     return list(DEFAULT_VIEWBOX)
+
+
+def with_viewbox(svg_bytes, viewbox):
+    """Make sure the SVG has a viewBox, so it is stretched to fill the plan box.
+    Without one, Flutter draws the SVG at its own width and height in the corner,
+    and the room labels no longer line up with it."""
+    text = svg_bytes.decode("utf-8", errors="ignore")
+    root = svg_root_tag(text)
+    if root is None or re.search(r"viewBox\s*=", root.group(0)):
+        return svg_bytes
+    numbers = " ".join(f"{n:g}" for n in viewbox)
+    tag = root.group(0)
+    new_tag = tag[:4] + f' viewBox="{numbers}" preserveAspectRatio="none"' + tag[4:]
+    return (text[: root.start()] + new_tag + text[root.end():]).encode("utf-8")
 
 
 def download_status():
@@ -98,13 +422,28 @@ def download_room(room_id):
     return response.json()
 
 
+def download_capture(url):
+    """Ask the room's camera for a new picture and return its bytes (JPEG or PNG)."""
+    separator = "&" if "?" in url else "?"
+    # the time in the address makes sure no cache hands back an old picture
+    response = requests.get(
+        f"{url}{separator}t={int(time.time() * 1000)}", timeout=CAMERA_TIMEOUT
+    )
+    response.raise_for_status()
+    picture = response.content
+    is_jpeg = picture[:2] == b"\xff\xd8"
+    is_png = picture[:8] == b"\x89PNG\r\n\x1a\n"
+    if not (is_jpeg or is_png):
+        raise ValueError(f"the camera did not send a picture ({len(picture)} bytes)")
+    return picture
+
+
 def main(page: ft.Page):
     page.padding = 0
     page.bgcolor = BG
 
-    # k  = scale for the app's own parts (bars, buttons, text)
-    # lk = scale for the room labels (follows the size of the plan)
-    ui = {"k": 1.0, "lk": 1.0, "compact": False}
+    # compact = the narrow-screen layout (floor strip on top, sheets from the bottom)
+    ui = {"compact": False}
     # the size of the screen in logical pixels (handle_resize keeps it up to date)
     size = {"w": 800.0, "h": 600.0, "from_event": False}
 
@@ -120,17 +459,23 @@ def main(page: ft.Page):
                 pass
         return width or 800, height or 600
 
+    # Sizes are fixed: they do not grow or shrink with the window.
+    # px() is for the app's own parts, lpx() for the room labels on the plan.
     def px(value):
-        return value * ui["k"]
+        return value
 
     def lpx(value):
-        return value * ui["lk"]
+        return value
 
     selected = {"floor": None}    # the number of the floor that is open
     latest = {"data": None}       # the last status we received
     plans = {}                    # floor number -> {"version", "bytes", "viewbox"}
     floor_sig = {"value": None}   # tells us when the floor list must be redrawn
     details = {"room_id": None, "tick": 0, "result": None}   # the open details panel
+    # the camera picture of the open room
+    # "asked" turns True once the picture for the open room has been requested;
+    # "opening" counts the openings, so a late picture from an earlier one is ignored
+    camera = {"asked": False, "opening": 0}
 
     # ---------- small building blocks ----------
     def make_chip(label, value, color=TEXT):
@@ -167,11 +512,13 @@ def main(page: ft.Page):
         )
 
     # ---------- the plan area ----------
-    map_holder = ft.Container(expand=True, bgcolor="#eef1f5")
-    layer = ft.Stack(expand=True)
+    # Inside a Stack "expand" does nothing, so both layers are pinned to all four
+    # edges of the plan box: they always have exactly its size, however big it gets.
+    map_holder = ft.Container(left=0, top=0, right=0, bottom=0, bgcolor="#eef1f5")
+    layer = ft.Stack(left=0, top=0, right=0, bottom=0)
 
     plan_box = ft.Container(
-        content=ft.Stack(expand=True, controls=[map_holder, layer]),
+        content=ft.Stack(controls=[map_holder, layer]),
         border_radius=12,
         clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
     )
@@ -225,12 +572,14 @@ def main(page: ft.Page):
         clip_behavior=ft.ClipBehavior.ANTI_ALIAS,
         alignment=ft.Alignment.CENTER,
     )
+    details_camera_note = ft.Text("", size=11, color=MUTED)   # "Taken 11:42:05" or an error
     details_info = ft.Column(spacing=6)
     details_box = ft.Container(
         content=ft.Column(
             [
                 ft.Row([details_title, details_close]),
                 details_camera,
+                details_camera_note,
                 details_info,
             ],
             spacing=10,
@@ -262,15 +611,211 @@ def main(page: ft.Page):
     floor_row = ft.Row(
         spacing=8,
         scroll=ft.ScrollMode.AUTO,
+        expand=True,
         vertical_alignment=ft.CrossAxisAlignment.CENTER,
     )
+
+    # on narrow screens this button opens the priority list as a sheet
+    priority_button_text = ft.Text("Priority", size=13, weight=ft.FontWeight.BOLD, color=TEXT)
+    priority_button = ft.Container(
+        content=priority_button_text,
+        bgcolor=CARD,
+        padding=10,
+        border_radius=10,
+        on_click=lambda e: toggle_priority_sheet(),
+    )
     floor_strip = ft.Container(
-        content=floor_row,
+        content=ft.Row(
+            [priority_button, floor_row],
+            spacing=8,
+            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+        ),
         height=STRIP_HEIGHT,
         padding=6,
         bgcolor=PANEL,
         visible=False,
     )
+
+    # ---------- the priority list: a column on the right, or a sheet (narrow screens) ----------
+    ranks = {}   # room_id -> its place in the emergency list (shown on the map labels too)
+    priority_title = ft.Text(
+        "EMERGENCY PRIORITY", size=11, weight=ft.FontWeight.BOLD, color=MUTED
+    )
+    priority_count = ft.Text("", size=11, color=MUTED)
+    priority_column = ft.Column(spacing=6)
+    priority_panel = ft.Container(
+        content=ft.Column(
+            [ft.Row([priority_title, priority_count], spacing=6, wrap=True), priority_column],
+            spacing=10,
+            scroll=ft.ScrollMode.AUTO,
+        ),
+        width=PRIORITY_WIDTH,
+        padding=8,
+        bgcolor=PANEL,
+    )
+
+    priority_sheet_title = ft.Text(
+        "EMERGENCY PRIORITY", size=13, weight=ft.FontWeight.BOLD, color=TEXT, expand=True
+    )
+    priority_sheet_close_text = ft.Text("✕", size=16, color=TEXT)
+    priority_sheet_close = ft.Container(
+        content=priority_sheet_close_text,
+        padding=6,
+        border_radius=8,
+        bgcolor=CARD,
+        on_click=lambda e: toggle_priority_sheet(),
+    )
+    priority_sheet_column = ft.Column(spacing=6)
+    priority_sheet_box = ft.Container(
+        content=ft.Column(
+            [ft.Row([priority_sheet_title, priority_sheet_close]), priority_sheet_column],
+            spacing=10,
+            scroll=ft.ScrollMode.AUTO,
+        ),
+        padding=12,
+        bgcolor=PANEL,
+        border_radius=12,
+    )
+    priority_overlay = ft.Container(
+        content=priority_sheet_box,
+        alignment=ft.Alignment.BOTTOM_CENTER,
+        padding=PLAN_PADDING,
+        expand=True,
+        visible=False,
+    )
+
+    def make_incident_card(incident, floor_names):
+        title, started, sensors = incident_lines(incident, floor_names)
+        return ft.Container(
+            content=ft.Column(
+                [
+                    ft.Text(title, size=px(13), weight=ft.FontWeight.BOLD, color=RED),
+                    ft.Text(started, size=px(11), color=TEXT),
+                    ft.Text(sensors, size=px(11), color=MUTED),
+                ],
+                spacing=px(2),
+                tight=True,
+            ),
+            bgcolor="#3a1d22",
+            padding=px(8),
+            border_radius=px(8),
+        )
+
+    def make_priority_item(rank, entry, floor_names):
+        room = entry["room"]
+        color = LEVEL_COLORS[entry["level"]]
+        floor_name = floor_names.get(room["floor"], f"floor {room['floor']}")
+        if not room.get("has_coords"):
+            floor_name += " · not on map"
+        # people to reach; "~" = last known count (the sensor went silent)
+        if entry["people"] > 0:
+            right = ("~" if room.get("stale") else "") + f"{entry['people']} 👤"
+        else:
+            right = entry["act"] if entry["is_origin"] else "CHECK"
+
+        badge = ft.Container(
+            content=ft.Text(
+                f"#{rank}", size=px(11), weight=ft.FontWeight.BOLD,
+                color=LEVEL_TEXT[entry["level"]],
+            ),
+            width=px(30),
+            height=px(24),
+            border_radius=px(8),
+            bgcolor=color,
+            alignment=ft.Alignment.CENTER,
+        )
+        lines = [
+            ft.Text(
+                room["room_name"], size=px(13), weight=ft.FontWeight.BOLD, color=TEXT,
+                max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
+            ),
+            ft.Text(floor_name, size=px(11), color=MUTED),
+        ]
+        if entry["why"]:
+            lines.append(ft.Text(" · ".join(entry["why"]), size=px(11), color=color))
+        return ft.Container(
+            content=ft.Row(
+                [
+                    badge,
+                    ft.Column(lines, spacing=px(2), tight=True, expand=True),
+                    ft.Text(right, size=px(13), weight=ft.FontWeight.BOLD, color=TEXT),
+                ],
+                spacing=px(8),
+                vertical_alignment=ft.CrossAxisAlignment.START,
+            ),
+            bgcolor=CARD,
+            padding=px(8),
+            border_radius=px(10),
+            on_click=lambda e, r=room: go_to_room(r),
+        )
+
+    def fill_priority(column, plan, floor_names):
+        column.controls.clear()
+        if plan is None:
+            column.controls.append(
+                ft.Text("No emergency: no room reports a hazard.", size=px(12), color=MUTED)
+            )
+            return
+        for incident in plan["incidents"]:
+            column.controls.append(make_incident_card(incident, floor_names))
+        to_reach = sum(e["people"] for e in plan["entries"] if e["people"] > 0)
+        column.controls.append(
+            ft.Text(
+                f"{to_reach} people to reach · priority order:",
+                size=px(12), weight=ft.FontWeight.BOLD, color=TEXT,
+            )
+        )
+        for rank, entry in enumerate(plan["entries"], start=1):
+            column.controls.append(make_priority_item(rank, entry, floor_names))
+        column.controls.append(
+            ft.Text(
+                "Occupied rooms first, ordered by people × danger². "
+                "~ = last known count (sensor silent). Tap an entry to open the room.",
+                size=px(10), color=MUTED,
+            )
+        )
+
+    def refresh_priority():
+        """Rebuild the emergency priority list from the latest status (all floors)."""
+        ranks.clear()
+        data = latest["data"]
+        if data is None:
+            priority_column.controls.clear()
+            priority_sheet_column.controls.clear()
+            return
+        floor_names = {f["floor"]: f["floor_name"] for f in data["floors"]}
+        plan = emergency_plan(data)
+        if plan is not None:
+            for rank, entry in enumerate(plan["entries"], start=1):
+                ranks[entry["room"]["room_id"]] = rank
+
+        emergency = plan is not None
+        count = len(plan["entries"]) if emergency else 0
+        priority_count.value = f"{count} room(s)" if emergency else "no emergency"
+        priority_count.color = RED if emergency else MUTED
+        priority_button_text.value = f"Priority ({count})" if emergency else "Priority"
+        priority_button.bgcolor = RED if emergency else CARD
+
+        fill_priority(priority_column, plan, floor_names)
+        fill_priority(priority_sheet_column, plan, floor_names)
+
+    def toggle_priority_sheet():
+        opening = not priority_overlay.visible
+        priority_overlay.visible = opening
+        if opening:
+            # the two sheets would cover each other: close the details
+            details["room_id"] = None
+            details["result"] = None
+            reset_camera()
+            details_overlay.visible = False
+        page.update()
+
+    def go_to_room(room):
+        """A room in the priority list was tapped: open its floor and its details."""
+        priority_overlay.visible = False
+        if not same_floor(room["floor"], selected["floor"]):
+            select_floor(room["floor"])
+        open_details(room["room_id"])
 
     def make_floor_button(info, wide):
         number = info["floor"]
@@ -309,15 +854,13 @@ def main(page: ft.Page):
             floor_column.controls.append(make_floor_button(info, True))
             floor_row.controls.append(make_floor_button(info, False))
 
-    # ---------- sizes that follow the screen ----------
+    # ---------- the layout that follows the screen ----------
     def update_scale():
-        width = size["w"]
-        height = size["h"]
-        ui["compact"] = width < COMPACT_BELOW
-        ui["k"] = min(max(min(width / 900, height / 600), 0.75), 1.5)
+        """Only picks the layout; the sizes of things stay the same."""
+        ui["compact"] = size["w"] < COMPACT_BELOW
 
     def apply_layout():
-        """Set every fixed size from the current scale, and pick the layout."""
+        """Set every size, and pick the layout."""
         compact = ui["compact"]
         width = page.width or 800
         height = page.height or 600
@@ -339,10 +882,29 @@ def main(page: ft.Page):
         floor_strip.visible = compact
         floor_strip.height = px(STRIP_HEIGHT)
         floor_strip.padding = px(6)
+        priority_button_text.size = px(13)
+        priority_button.padding = px(10)
+        priority_button.border_radius = px(10)
+
+        priority_panel.visible = not compact
+        priority_panel.width = px(PRIORITY_WIDTH)
+        priority_panel.padding = px(8)
+        priority_title.size = px(11)
+        priority_count.size = px(11)
+        priority_sheet_title.size = px(13)
+        priority_sheet_close_text.size = px(16)
+        priority_sheet_close.padding = px(6)
+        priority_sheet_box.padding = px(12)
+        priority_sheet_box.width = max(width - 2 * px(PLAN_PADDING), 100)
+        priority_sheet_box.height = height * 0.6
+        priority_overlay.padding = px(PLAN_PADDING)
+        if not compact:
+            priority_overlay.visible = False   # the list is on the right instead
 
         details_title.size = px(16)
         details_close_text.size = px(16)
         details_close.padding = px(6)
+        details_camera_note.size = px(11)
         details_box.padding = px(12)
         details_overlay.padding = px(PLAN_PADDING)
         if compact:
@@ -384,6 +946,7 @@ def main(page: ft.Page):
             free_h -= px(STRIP_HEIGHT)     # the floor strip is above the plan
         else:
             free_w -= px(PANEL_WIDTH)      # the floor list is beside the plan
+            free_w -= px(PRIORITY_WIDTH)   # and the priority list on the other side
         free_w = max(free_w, 1)
         free_h = max(free_h, 1)
 
@@ -400,8 +963,12 @@ def main(page: ft.Page):
         plan_box.width = box_w
         plan_box.height = box_h
 
-        # the labels get smaller when the plan is small, and bigger when it is big
-        ui["lk"] = min(max(box_w / 800, 0.55), 1.5)
+        # the picture gets the box's size too; on its own it would stop growing
+        # at the SVG's own width and height
+        picture = map_holder.content
+        if isinstance(picture, ft.Image):
+            picture.width = box_w
+            picture.height = box_h
 
     def set_map():
         resize_plan()
@@ -413,34 +980,51 @@ def main(page: ft.Page):
         map_holder.content = ft.Image(
             src=plan["bytes"],
             fit=ft.BoxFit.FILL,
-            expand=True,
+            width=plan_box.width,
+            height=plan_box.height,
             error_content=ft.Text("The floor plan could not be drawn", color=BG),
         )
 
     def make_label(room):
-        state = room["state"]
+        state = room.get("state") or "UNKNOWN"
         color = STATE_COLORS.get(state, GREY)
+        people = room.get("people_count") or 0
 
         if state == "UNKNOWN":
-            seconds = room["last_seen_ago_ms"] // 1000
+            seconds = int(room.get("last_seen_ago_ms") or 0) // 1000
             main_text = "no data"
             main_size = 14
             small_text = f"last seen {seconds}s ago"
             small_color = MUTED
         elif state == "BLOCKED":
-            main_text = str(room["people_count"])
+            main_text = str(people)
             main_size = 22
-            small_text = room["hazard"]
+            small_text = str(room.get("hazard") or "")
             small_color = color
         else:
-            main_text = str(room["people_count"])
+            main_text = str(people)
             main_size = 22
             small_text = ""
             small_color = MUTED
 
+        name_line = ft.Text(
+            str(room.get("room_name") or room.get("node_id") or room.get("room_id")),
+            size=lpx(11), color=MUTED,
+        )
+        rank = ranks.get(room.get("room_id"))
+        if rank is not None:
+            # its place in the emergency priority list, as on the gateway's map
+            name_line = ft.Row(
+                [
+                    ft.Text(f"#{rank}", size=lpx(11), weight=ft.FontWeight.BOLD, color=RED),
+                    name_line,
+                ],
+                spacing=lpx(4),
+                tight=True,
+            )
         lines = [
             ft.Container(width=lpx(36), height=lpx(4), bgcolor=color, border_radius=lpx(2)),
-            ft.Text(room["room_name"], size=lpx(11), color=MUTED),
+            name_line,
             ft.Text(main_text, size=lpx(main_size), weight=ft.FontWeight.BOLD, color=TEXT),
         ]
         if small_text:
@@ -476,11 +1060,84 @@ def main(page: ft.Page):
             on_click=lambda e, rid=room["room_id"]: open_details(rid),
         )
 
+    def plan_note(data, floor_number, not_placed, moved_inside):
+        """A box at the bottom of the plan: rooms of this floor that have no position
+        (tap one to open it), or which floors have rooms when this one has none."""
+        on_floor = [r for r in data["rooms"] if same_floor(r.get("floor"), floor_number)]
+        items = []
+        if not on_floor:
+            counts = {}
+            for r in data["rooms"]:
+                counts[r.get("floor")] = counts.get(r.get("floor"), 0) + 1
+            names = {f["floor"]: f["floor_name"] for f in data["floors"]}
+            where = ", ".join(
+                f"{names.get(n, f'floor {n}')} ({c})" for n, c in sorted(
+                    counts.items(), key=lambda item: str(item[0])
+                )
+            )
+            text = "No rooms on this floor."
+            if where:
+                text += f" Rooms are on: {where}"
+            items.append(ft.Text(text, size=px(12), color=TEXT))
+        if not_placed:
+            items.append(ft.Text("Not on the plan:", size=px(12), color=MUTED))
+            for room in not_placed:
+                items.append(
+                    ft.Container(
+                        content=ft.Text(
+                            f"{room.get('room_name', room.get('room_id'))} · "
+                            f"{room.get('people_count') or 0} 👤",
+                            size=px(12), color=TEXT,
+                        ),
+                        bgcolor=CARD,
+                        padding=px(6),
+                        border_radius=px(8),
+                        on_click=lambda e, rid=room["room_id"]: open_details(rid),
+                    )
+                )
+        if moved_inside:
+            items.append(
+                ft.Text(
+                    f"{moved_inside} room(s) have a position outside this plan; "
+                    "they are shown at its edge.",
+                    size=px(11), color=ORANGE,
+                )
+            )
+        if not items:
+            return None
+        return ft.Container(
+            content=ft.Row(
+                items, wrap=True, spacing=px(6), run_spacing=px(6),
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+            ),
+            left=px(8),
+            right=px(8),
+            bottom=px(8),
+            padding=px(8),
+            bgcolor=PANEL,
+            border_radius=px(10),
+        )
+
     def show_rooms():
         data = latest["data"]
         floor_number = selected["floor"]
         if data is None or floor_number is None:
             return
+
+        # covers all floors, so it is built before the floor check; a problem here
+        # must never stop the room labels from being drawn
+        try:
+            refresh_priority()
+        except Exception as error:
+            ranks.clear()
+            for column in (priority_column, priority_sheet_column):
+                column.controls.clear()
+                column.controls.append(
+                    ft.Text(
+                        f"The priority could not be calculated: {error!r}",
+                        size=px(11), color=ORANGE,
+                    )
+                )
 
         info = find_floor(data["floors"], floor_number)
         if info is None:
@@ -502,25 +1159,38 @@ def main(page: ft.Page):
         slot_h = lpx(140)
 
         layer.controls.clear()
+        not_placed = []     # rooms of this floor without a position
+        moved_inside = 0    # rooms whose position was outside the plan
         for room in data["rooms"]:
-            if room["floor"] != floor_number:
+            if not same_floor(room.get("floor"), floor_number):
                 continue  # this room is on another floor
-            if not room.get("has_coords"):
-                continue  # no position on the plan yet
+            position = room_position(room)
+            if position is None:
+                not_placed.append(room)
+                continue
 
             # position in the SVG -> position in pixels inside the plan box
-            center_x = (room["x"] - min_x) / width * box_w
-            center_y = (room["y"] - min_y) / height * box_h
+            center_x = (position[0] - min_x) / width * box_w
+            center_y = (position[1] - min_y) / height * box_h
+            # a position outside the plan is pulled to its edge, so the room still shows
+            inside_x = min(max(center_x, 0), box_w)
+            inside_y = min(max(center_y, 0), box_h)
+            if (inside_x, inside_y) != (center_x, center_y):
+                moved_inside += 1
             layer.controls.append(
                 ft.Container(
                     content=make_label(room),
-                    left=center_x - slot_w / 2,
-                    top=center_y - slot_h / 2,
+                    left=inside_x - slot_w / 2,
+                    top=inside_y - slot_h / 2,
                     width=slot_w,
                     height=slot_h,
                     alignment=ft.Alignment.CENTER,
                 )
             )
+
+        note = plan_note(data, floor_number, not_placed, moved_inside)
+        if note is not None:
+            layer.controls.append(note)
 
         # the top bar
         building = data["building_status"]
@@ -559,21 +1229,28 @@ def main(page: ft.Page):
         page.update()
 
     # ---------- the details panel: open, close, fill ----------
+    def reset_camera():
+        """Forget the picture of the previous room, so the next opening takes a new one."""
+        camera["asked"] = False
+        camera["opening"] += 1
+        details_camera.content = None
+        details_camera_note.value = ""
+
     def open_details(room_id):
         details["room_id"] = room_id
         details["tick"] = 0
         details["result"] = None
         details_title.value = "Loading..."
         details_info.controls.clear()
-        details_camera.content = None
+        reset_camera()
         details_overlay.visible = True
         page.update()
-        page.run_task(update_details)   # fetch the details right away
+        page.run_task(update_details)   # fetch the details (and a picture) right away
 
     def close_details():
         details["room_id"] = None
         details["result"] = None
-        details_camera.content = None
+        reset_camera()
         details_overlay.visible = False
         page.update()
 
@@ -638,19 +1315,52 @@ def main(page: ft.Page):
         # the camera picture comes straight from the node, not through the gateway
         url = result.get("internal", {}).get("capture_url")
         if url:
-            if details["tick"] % 3 == 0:   # a new picture every 3 seconds
-                separator = "&" if "?" in url else "?"
-                details_camera.content = ft.Image(
-                    src=f"{url}{separator}t={int(time.time() * 1000)}",
-                    fit=ft.BoxFit.CONTAIN,
-                    error_content=ft.Text("No camera picture", size=px(12), color=MUTED),
-                )
-            details["tick"] += 1
+            if not camera["asked"]:
+                # only once per opening; the details below keep updating without new pictures
+                camera["asked"] = True
+                # in the background, so a slow camera does not hold up the rest of the app
+                page.run_task(take_picture, url, camera["opening"])
         else:
             details_camera.content = ft.Text(
                 "No camera for this room", size=px(12), color=MUTED
             )
+            details_camera_note.value = ""
 
+        page.update()
+
+    async def take_picture(url, opening):
+        """Ask the room's camera for one picture and show it in the details panel."""
+        details_camera.content = ft.Column(
+            [
+                ft.ProgressRing(width=px(24), height=px(24), stroke_width=2),
+                ft.Text("Taking a picture...", size=px(12), color=MUTED),
+            ],
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+            alignment=ft.MainAxisAlignment.CENTER,
+            tight=True,
+        )
+        details_camera_note.value = ""
+        page.update()
+        try:
+            picture = await asyncio.to_thread(download_capture, url)
+        except Exception as error:
+            if camera["opening"] == opening:
+                details_camera.content = ft.Text("No camera picture", size=px(12), color=MUTED)
+                details_camera_note.value = f"Camera error: {error}  (reopen the room to try again)"
+                details_camera_note.color = ORANGE
+                page.update()
+            return
+
+        if camera["opening"] != opening:
+            return  # the panel was closed or another room was opened meanwhile
+
+        details_camera.content = ft.Image(
+            src=picture,
+            fit=ft.BoxFit.CONTAIN,
+            error_content=ft.Text("The picture could not be shown", size=px(12), color=MUTED),
+        )
+        details_camera_note.value = "Taken " + time.strftime("%H:%M:%S")
+        details_camera_note.color = MUTED
         page.update()
 
     # ---------- the update loop ----------
@@ -680,10 +1390,11 @@ def main(page: ft.Page):
                 plan = plans.get(floor_number)
                 if plan is None or plan["version"] != info["map_version"]:
                     svg_bytes = await asyncio.to_thread(download_map, floor_number)
+                    viewbox = read_viewbox(svg_bytes.decode("utf-8", errors="ignore"))
                     plans[floor_number] = {
                         "version": info["map_version"],
-                        "bytes": svg_bytes,
-                        "viewbox": read_viewbox(svg_bytes.decode("utf-8", errors="ignore")),
+                        "bytes": with_viewbox(svg_bytes, viewbox),
+                        "viewbox": viewbox,
                     }
                     set_map()
 
@@ -712,7 +1423,7 @@ def main(page: ft.Page):
         spacing=0,
         controls=[
             status_bar,
-            ft.Stack(expand=True, controls=[plan_area, details_overlay]),
+            ft.Stack(expand=True, controls=[plan_area, details_overlay, priority_overlay]),
         ],
     )
 
@@ -728,7 +1439,8 @@ def main(page: ft.Page):
                         expand=True,
                         spacing=0,
                         vertical_alignment=ft.CrossAxisAlignment.STRETCH,
-                        controls=[floor_panel, right_column],   # panel only on wide screens
+                        # the side panels only show on wide screens
+                        controls=[floor_panel, right_column, priority_panel],
                     ),
                 ],
             ),
